@@ -99,6 +99,14 @@ func cleanCmd() *cobra.Command {
 		if e != nil {
 			return e
 		}
-		return os.RemoveAll(filepath.Join(root, c.Package.Output))
+		target := filepath.Clean(filepath.Join(root, c.Package.Output))
+		rel, err := filepath.Rel(root, target)
+		if err != nil {
+			return err
+		}
+		if rel == "." || rel == ".." || filepath.IsAbs(rel) || len(rel) >= 3 && rel[:3] == ".."+string(filepath.Separator) {
+			return fmt.Errorf("refusing to clean unsafe output path %q", target)
+		}
+		return os.RemoveAll(target)
 	}}
 }

@@ -64,3 +64,20 @@ Configure `metadata.package: your/module/internal/version` to inject these varia
 - CGO cross-compilation requires the user to provide a compatible C toolchain.
 - Builds currently run sequentially; `build.parallel` is reserved for the next iteration.
 - `package.include` uses Go `filepath.Glob` patterns; recursive `**` semantics are not guaranteed by the standard library.
+
+### 并发构建与报告（V1.1）
+
+`build.parallel` 控制并发构建数量，默认值为 2：
+
+```yaml
+build:
+  parallel: 2
+```
+
+执行多平台构建并生成 CI 可读取的 JSON 报告：
+
+```bash
+gobuild build --all --report dist/build-report.json
+```
+
+报告包含每个目标的状态、输出路径、耗时和失败原因。构建目录和打包目录必须位于项目根目录内；`clean` 会拒绝删除项目根目录或根目录之外的路径。

@@ -2,21 +2,25 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"github.com/example/gobuild/internal/builder"
 	"github.com/example/gobuild/internal/config"
+	"github.com/example/gobuild/internal/lifecycle"
 	"github.com/example/gobuild/internal/packager"
 	"github.com/example/gobuild/internal/project"
 	"github.com/example/gobuild/internal/vcs"
 	"github.com/spf13/cobra"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"time"
 )
 
 func buildCmd() *cobra.Command {
 	var all bool
-	var targetOS, targetArch, version string
+	var targetOS, targetArch, version, reportPath string
 	c := &cobra.Command{Use: "build", Short: "Build the Go project", RunE: func(cmd *cobra.Command, args []string) error {
 		cfg, root, e := load()
 		if e != nil {
@@ -40,19 +44,29 @@ func buildCmd() *cobra.Command {
 		}
 		git := vcs.Detect(root, version, false)
 		b := builder.Builder{Root: root, Config: cfg, Git: git, Verbose: verbose}
-		for _, t := range targets {
-			r, e := b.Build(context.Background(), t)
-			if e != nil {
-				return e
+		results, runErr := lifecycle.RunTargets(cmd.Context(), targets, cfg.Build.Parallel, func(ctx context.Context, target config.Target) (string, error) {
+			result, err := b.Build(ctx, target)
+			return result.Binary, err
+		})
+		for _, result := range results {
+			if result.Status == "success" {
+				fmt.Fprintf(cmd.OutOrStdout(), "Built %s (%s) in %s\n", result.Output, result.Target.String(), result.Duration.Round(time.Millisecond))
+			} else {
+				fmt.Fprintf(cmd.ErrOrStderr(), "Failed %s: %s\n", result.Target.String(), result.Error)
 			}
-			fmt.Printf("Built %s (%s)\n", r.Binary, t.String())
 		}
-		return nil
+		if reportPath != "" {
+			if err := writeBuildReport(root, reportPath, results); err != nil {
+				return err
+			}
+		}
+		return runErr
 	}}
 	c.Flags().BoolVar(&all, "all", false, "build common OS/architecture matrix")
 	c.Flags().StringVar(&targetOS, "os", "", "target operating system")
 	c.Flags().StringVar(&targetArch, "arch", "", "target architecture")
 	c.Flags().StringVar(&version, "version", "", "version override")
+	c.Flags().StringVar(&reportPath, "report", "", "write JSON build report to file")
 	return c
 }
 func testCmd() *cobra.Command {
@@ -131,4 +145,20 @@ func packagerFiles(root string, c config.Config) ([]packager.File, error) {
 }
 func packagerCreate(files []packager.File, binary, dest, format string) error {
 	return packager.Create(files, binary, dest, format)
+}
+
+func writeBuildReport(root, path string, results []lifecycle.TargetResult) error {
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(root, path)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(struct {
+		Results []lifecycle.TargetResult `json:"results"`
+	}{results}, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(data, '\n'), 0644)
 }

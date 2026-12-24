@@ -48,3 +48,31 @@ dist/
 ## Known MVP gaps
 
 Parallel build configuration is reserved but sequential execution is used in the first implementation. Recursive glob semantics, artifact signing, SBOM, remote publishing, richer environment profiles and multi-module workspaces are deferred.
+
+## V1.1 工程化增强
+
+### 并发执行模型
+
+`internal/lifecycle.RunTargets` 是多目标任务的统一执行入口。它采用有界 Worker Pool，最大并发数由 `build.parallel` 控制；每个目标独立执行并写入固定索引，最终结果顺序与配置目标顺序一致。任何目标失败都会使整体命令返回失败，但会收集已执行目标的结果，便于 CI 定位问题。
+
+### 构建报告
+
+`gobuild build --report dist/build-report.json` 可输出机器可读 JSON，包含目标平台、状态、产物路径、耗时和错误。报告适合作为 CI Job Artifact 或后续 Agent 工具调用结果。
+
+### 安全与可靠性
+
+- 子进程通过 `exec.CommandContext` 支持取消。
+- GOOS、GOARCH、CGO_ENABLED 采用环境变量覆盖合并，避免重复键。
+- `clean` 拒绝删除项目根目录或根目录之外的路径。
+- build.output、package.output 必须是项目内相对路径。
+- 归档成员名拒绝绝对路径和 `..` 路径穿越。
+- 归档写入临时文件，成功关闭并 Sync 后再原子替换目标文件。
+- 目录遍历错误和归档关闭错误不再静默忽略。
+
+### V1.1 验收
+
+- 多目标构建遵守最大并发数。
+- 任一目标失败时整体返回非零错误，并输出每个目标的状态。
+- `--report` 生成有效 JSON。
+- 打包结果可被标准 ZIP/TAR 工具读取。
+- 路径穿越输入被拒绝。

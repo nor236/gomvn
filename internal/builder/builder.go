@@ -56,7 +56,11 @@ func (b Builder) Build(ctx context.Context, t config.Target) (Result, error) {
 	args = append(args, "-o", out, b.Config.Project.Main)
 	cmd := exec.CommandContext(ctx, "go", args...)
 	cmd.Dir = b.Root
-	cmd.Env = append(os.Environ(), "GOOS="+t.OS, "GOARCH="+t.Arch, fmt.Sprintf("CGO_ENABLED=%d", b.Config.Build.CGO))
+	cmd.Env = mergeEnv(os.Environ(), map[string]string{
+		"GOOS":        t.OS,
+		"GOARCH":      t.Arch,
+		"CGO_ENABLED": fmt.Sprintf("%d", b.Config.Build.CGO),
+	})
 	start := time.Now()
 	if b.Verbose {
 		fmt.Printf("+ go %s\n", strings.Join(args, " "))
@@ -67,4 +71,29 @@ func (b Builder) Build(ctx context.Context, t config.Target) (Result, error) {
 		return Result{}, fmt.Errorf("build %s: %w", t.String(), err)
 	}
 	return Result{Target: t, Binary: out, Duration: time.Since(start)}, nil
+}
+
+// mergeEnv replaces existing keys instead of appending duplicate environment entries.
+func mergeEnv(base []string, overrides map[string]string) []string {
+	out := make([]string, 0, len(base)+len(overrides))
+	seen := make(map[string]bool, len(overrides))
+	for _, item := range base {
+		key, _, ok := strings.Cut(item, "=")
+		if ok {
+			if _, replace := overrides[key]; replace {
+				if !seen[key] {
+					out = append(out, key+"="+overrides[key])
+					seen[key] = true
+				}
+				continue
+			}
+		}
+		out = append(out, item)
+	}
+	for key, value := range overrides {
+		if !seen[key] {
+			out = append(out, key+"="+value)
+		}
+	}
+	return out
 }

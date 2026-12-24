@@ -92,6 +92,15 @@ func (c Config) Validate() error {
 	if c.Build.Parallel < 0 {
 		return errors.New("build.parallel cannot be negative")
 	}
+	for field, value := range map[string]string{"build.output": c.Build.Output, "package.output": c.Package.Output} {
+		if value == "" {
+			continue
+		}
+		clean := filepath.Clean(value)
+		if filepath.IsAbs(value) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+			return fmt.Errorf("%s must be a relative path inside the project", field)
+		}
+	}
 	return nil
 }
 func (c *Config) ApplyDefaults() {
