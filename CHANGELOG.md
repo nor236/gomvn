@@ -26,3 +26,11 @@
 - Added `build --all-modules` and `test --all-modules` for workspace builds.
 - Added `gobuild deps` to export the resolved Go module dependency/version graph as JSON.
 - Hardened lifecycle hook working-directory validation against symlink escapes.
+
+
+## V1.4
+
+- Added Workspace-wide package and release via `--all-modules`.
+- Added module identity to release artifact manifest entries.
+- Unified sequential test/build/package orchestration across main modules.
+- Kept single-module commands backward-compatible.

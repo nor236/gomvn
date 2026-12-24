@@ -139,3 +139,24 @@ gobuild deps --output dist/dependencies.json
 ```
 
 `--all-modules` operates on main modules reported by `go list -m -json all`; dependencies are not treated as build targets. Each module is built from its own directory. The dependency report records the versions selected by the Go toolchain and does not automatically upgrade dependencies.
+
+
+## Workspace / 多 Module（V1.4）
+
+在包含 `go.work` 的 Workspace 根目录执行：
+
+```bash
+# 构建 Workspace 中所有主 Module
+gobuild build --all-modules
+
+# 测试所有主 Module
+gobuild test --all-modules
+
+# 构建并打包所有主 Module
+gobuild package --all-modules
+
+# 测试、构建、打包并生成统一发布清单
+gobuild release --all-modules
+```
+
+多 Module 发布时，每个 Module 独立构建；归档文件统一写入 `package.output`，文件名带 Module 目录标识，`manifest.json` 中通过 `module` 字段标识来源。任一 Module 的测试或构建失败，Release 即终止，不生成成功发布清单。V1.4 使用顺序编排，避免多个 Module 同时写入相同输出目录。

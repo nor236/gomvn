@@ -94,3 +94,8 @@ Lifecycle hooks are declarative command invocations (command + args), executed w
 ## V1.3 workspace behavior
 
 GoBuild delegates workspace/module resolution to the installed Go toolchain (`go list -m -json all`). Only entries marked `Main` are workspace build targets. `build --all-modules` and `test --all-modules` execute each main module independently from its module directory; ordinary commands retain the single-project behavior. `deps` exports the resolved module graph without changing `go.mod` or `go.sum`. Dependency upgrades and cache invalidation policy remain delegated to Go in this release; GoBuild does not maintain a competing dependency or compiler cache.
+
+
+## V1.4 Workspace lifecycle
+
+V1.4 extends the explicit `--all-modules` mode to package and release. Main modules discovered from `go list -m -json all` are processed sequentially. Each module is built from its own directory, then packaged into the workspace-level package output with a module-qualified archive name. The release manifest records the originating module for every artifact. Sequential execution is intentional for predictable failure semantics and to avoid output collisions; module-level parallelism can be introduced later with isolated output directories.

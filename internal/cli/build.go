@@ -58,14 +58,16 @@ func buildCmd() *cobra.Command {
 			var failures []string
 			for _, module := range modules {
 				moduleCfg := cfg
-				moduleCfg.Project.Name = project.DetectName(module.Dir)
-				moduleCfg.Project.Main = "."
+				moduleCfg.Project.Name = moduleSlug(module)
+				if moduleCfg.Project.Main == "" {
+					moduleCfg.Project.Main = "."
+				}
 				b := builder.Builder{Root: module.Dir, Config: moduleCfg, Git: vcs.Detect(module.Dir, version, false), Verbose: verbose}
 				for _, target := range targets {
 					result, err := b.Build(cmd.Context(), target)
 					if err != nil {
 						failures = append(failures, module.Path+"/"+target.String()+": "+err.Error())
-						continue
+						break
 					}
 					fmt.Fprintf(cmd.OutOrStdout(), "Built module %s: %s\n", module.Path, result.Binary)
 				}
@@ -155,9 +157,12 @@ func testCmd() *cobra.Command {
 	return c
 }
 func packageCmd() *cobra.Command {
-	return &cobra.Command{Use: "package", Short: "Build and package all configured targets", RunE: func(cmd *cobra.Command, args []string) error { return runPackage(cmd.Context(), false, "") }}
+	var allModules bool
+	c := &cobra.Command{Use: "package", Short: "Build and package configured targets", RunE: func(cmd *cobra.Command, args []string) error { return runPackage(cmd.Context(), false, "", allModules) }}
+	c.Flags().BoolVar(&allModules, "all-modules", false, "package every main module in go.work")
+	return c
 }
-func runPackage(ctx context.Context, snapshot bool, override string) error {
+func runPackage(ctx context.Context, snapshot bool, override string, allModules bool) error {
 	cfg, root, e := load()
 	if e != nil {
 		return e
@@ -165,8 +170,10 @@ func runPackage(ctx context.Context, snapshot bool, override string) error {
 	if cfg.Project.Name == "" {
 		cfg.Project.Name = project.DetectName(root)
 	}
-	if e = project.Validate(root, cfg.Project.Main); e != nil {
-		return e
+	if !allModules {
+		if e = project.Validate(root, cfg.Project.Main); e != nil {
+			return e
+		}
 	}
 	git := vcs.Detect(root, override, snapshot)
 	if _, e = hooks.Run(ctx, root, cfg.Hooks.PrePackage, os.Stdout, os.Stderr); e != nil {
@@ -175,6 +182,21 @@ func runPackage(ctx context.Context, snapshot bool, override string) error {
 	targets := cfg.ResolveTargets()
 	if len(cfg.Build.GOOS) == 0 && len(cfg.Build.GOARCH) == 0 {
 		targets = []config.Target{{OS: mustOS(), Arch: mustArch()}}
+	}
+	if allModules {
+		modules, err := project.Modules(root)
+		if err != nil {
+			return err
+		}
+		built, err := buildWorkspace(ctx, cfg, modules, targets, git.Version, snapshot)
+		if err != nil {
+			return err
+		}
+		if _, err = packageWorkspace(root, cfg, modules, built, git.Version); err != nil {
+			return err
+		}
+		_, err = hooks.Run(ctx, root, cfg.Hooks.PostPackage, os.Stdout, os.Stderr)
+		return err
 	}
 	b := builder.Builder{Root: root, Config: cfg, Git: git, Verbose: verbose}
 	files, e := packagerFiles(root, cfg)

@@ -14,6 +14,7 @@ import (
 
 type Artifact struct {
 	Name   string `json:"name"`
+	Module string `json:"module,omitempty"`
 	OS     string `json:"os"`
 	Arch   string `json:"arch"`
 	Format string `json:"format"`
