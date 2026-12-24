@@ -1,0 +1,13 @@
+# Changelog
+
+## V1.1.0 - Engineering hardening
+
+- Added bounded concurrent target execution with deterministic result ordering.
+- Added per-target status, duration and error reporting.
+- Added `gobuild build --report <path>` JSON build report.
+- Merged GOOS/GOARCH/CGO_ENABLED into the child process environment without duplicate keys.
+- Added output-path validation and guarded `clean` against deleting project root/outside paths.
+- Hardened archive creation against traversal and duplicate entries.
+- Archive files are written to a temporary file and finalized before replacing the destination.
+- Propagated directory-walk and archive-close errors.
+- Added lifecycle and packager unit tests.
