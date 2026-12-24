@@ -1,0 +1,168 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+type Config struct {
+	Version  int      `yaml:"version"`
+	Project  Project  `yaml:"project"`
+	Build    Build    `yaml:"build"`
+	Test     Test     `yaml:"test"`
+	Package  Package  `yaml:"package"`
+	Release  Release  `yaml:"release"`
+	Metadata Metadata `yaml:"metadata"`
+}
+type Project struct {
+	Name string `yaml:"name"`
+	Type string `yaml:"type"`
+	Main string `yaml:"main"`
+}
+type Build struct {
+	Output   string   `yaml:"output"`
+	GOOS     []string `yaml:"goos"`
+	GOARCH   []string `yaml:"goarch"`
+	CGO      int      `yaml:"cgo"`
+	Tags     []string `yaml:"tags"`
+	Ldflags  []string `yaml:"ldflags"`
+	Trimpath *bool    `yaml:"trimpath"`
+	Parallel int      `yaml:"parallel"`
+}
+type Test struct {
+	Enabled  bool `yaml:"enabled"`
+	Race     bool `yaml:"race"`
+	Coverage bool `yaml:"coverage"`
+}
+type Package struct {
+	Output  string   `yaml:"output"`
+	Formats []string `yaml:"formats"`
+	Include []string `yaml:"include"`
+	Exclude []string `yaml:"exclude"`
+}
+type Release struct {
+	Enabled  bool   `yaml:"enabled"`
+	Version  string `yaml:"version"`
+	Checksum string `yaml:"checksum"`
+	Manifest bool   `yaml:"manifest"`
+}
+type Metadata struct {
+	Version   string `yaml:"version"`
+	Commit    string `yaml:"commit"`
+	Branch    string `yaml:"branch"`
+	BuildTime string `yaml:"buildTime"`
+	Package   string `yaml:"package"`
+}
+
+func Defaults() Config {
+	trim := true
+	return Config{Version: 1, Project: Project{Type: "binary", Main: "."}, Build: Build{Output: "dist/bin", CGO: 0, Trimpath: &trim, Parallel: 2}, Test: Test{Enabled: true}, Package: Package{Output: "dist", Formats: []string{"tar.gz"}}, Release: Release{Enabled: true, Version: "auto", Checksum: "sha256", Manifest: true}, Metadata: Metadata{Version: "Version", Commit: "Commit", Branch: "Branch", BuildTime: "BuildTime", Package: "main"}}
+}
+func Load(path string) (Config, error) {
+	c := Defaults()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return c, err
+	}
+	if err = yaml.Unmarshal(b, &c); err != nil {
+		return c, fmt.Errorf("parse %s: %w", path, err)
+	}
+	if c.Version == 0 {
+		c.Version = 1
+	}
+	return c, c.Validate()
+}
+func (c Config) Validate() error {
+	if c.Project.Type != "" && c.Project.Type != "binary" {
+		return fmt.Errorf("project.type: only binary is supported in MVP")
+	}
+	if c.Build.CGO != 0 && c.Build.CGO != 1 {
+		return errors.New("build.cgo must be 0 or 1")
+	}
+	for _, f := range c.Package.Formats {
+		if f != "zip" && f != "tar.gz" {
+			return fmt.Errorf("unsupported package format %q", f)
+		}
+	}
+	if c.Build.Parallel < 0 {
+		return errors.New("build.parallel cannot be negative")
+	}
+	return nil
+}
+func (c *Config) ApplyDefaults() {
+	d := Defaults()
+	if c.Project.Main == "" {
+		c.Project.Main = d.Project.Main
+	}
+	if c.Build.Output == "" {
+		c.Build.Output = d.Build.Output
+	}
+	if c.Build.Parallel == 0 {
+		c.Build.Parallel = d.Build.Parallel
+	}
+	if c.Package.Output == "" {
+		c.Package.Output = d.Package.Output
+	}
+	if len(c.Package.Formats) == 0 {
+		c.Package.Formats = d.Package.Formats
+	}
+	if c.Metadata.Version == "" {
+		c.Metadata.Version = d.Metadata.Version
+	}
+	if c.Metadata.Commit == "" {
+		c.Metadata.Commit = d.Metadata.Commit
+	}
+	if c.Metadata.Branch == "" {
+		c.Metadata.Branch = d.Metadata.Branch
+	}
+	if c.Metadata.BuildTime == "" {
+		c.Metadata.BuildTime = d.Metadata.BuildTime
+	}
+	if c.Metadata.Package == "" {
+		c.Metadata.Package = d.Metadata.Package
+	}
+	if c.Release.Checksum == "" {
+		c.Release.Checksum = d.Release.Checksum
+	}
+}
+func (c Config) ResolveTargets() []Target {
+	osList, archList := c.Build.GOOS, c.Build.GOARCH
+	if len(osList) == 0 {
+		osList = []string{runtimeGOOS()}
+	}
+	if len(archList) == 0 {
+		archList = []string{runtimeGOARCH()}
+	}
+	var out []Target
+	for _, o := range osList {
+		for _, a := range archList {
+			out = append(out, Target{OS: o, Arch: a})
+		}
+	}
+	return out
+}
+
+type Target struct {
+	OS   string
+	Arch string
+}
+
+func (t Target) String() string { return t.OS + "_" + t.Arch }
+func (t Target) BinaryName(name string) string {
+	if t.OS == "windows" {
+		return name + ".exe"
+	}
+	return name
+}
+func (c Config) BinaryName() string {
+	n := strings.TrimSpace(c.Project.Name)
+	if n == "" {
+		n = "app"
+	}
+	return filepath.Base(n)
+}

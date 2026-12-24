@@ -1,0 +1,134 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"github.com/example/gobuild/internal/builder"
+	"github.com/example/gobuild/internal/config"
+	"github.com/example/gobuild/internal/packager"
+	"github.com/example/gobuild/internal/project"
+	"github.com/example/gobuild/internal/vcs"
+	"github.com/spf13/cobra"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+)
+
+func buildCmd() *cobra.Command {
+	var all bool
+	var targetOS, targetArch, version string
+	c := &cobra.Command{Use: "build", Short: "Build the Go project", RunE: func(cmd *cobra.Command, args []string) error {
+		cfg, root, e := load()
+		if e != nil {
+			return e
+		}
+		if cfg.Project.Name == "" {
+			cfg.Project.Name = project.DetectName(root)
+		}
+		if e = project.Validate(root, cfg.Project.Main); e != nil {
+			return fmt.Errorf("project validation: %w", e)
+		}
+		targets := cfg.ResolveTargets()
+		if all && len(cfg.Build.GOOS) == 0 && len(cfg.Build.GOARCH) == 0 {
+			targets = []config.Target{{OS: "linux", Arch: "amd64"}, {OS: "linux", Arch: "arm64"}, {OS: "windows", Arch: "amd64"}, {OS: "windows", Arch: "arm64"}, {OS: "darwin", Arch: "amd64"}, {OS: "darwin", Arch: "arm64"}}
+		}
+		if targetOS != "" || targetArch != "" {
+			if targetOS == "" || targetArch == "" {
+				return fmt.Errorf("--os and --arch must be used together")
+			}
+			targets = []config.Target{{OS: targetOS, Arch: targetArch}}
+		}
+		git := vcs.Detect(root, version, false)
+		b := builder.Builder{Root: root, Config: cfg, Git: git, Verbose: verbose}
+		for _, t := range targets {
+			r, e := b.Build(context.Background(), t)
+			if e != nil {
+				return e
+			}
+			fmt.Printf("Built %s (%s)\n", r.Binary, t.String())
+		}
+		return nil
+	}}
+	c.Flags().BoolVar(&all, "all", false, "build common OS/architecture matrix")
+	c.Flags().StringVar(&targetOS, "os", "", "target operating system")
+	c.Flags().StringVar(&targetArch, "arch", "", "target architecture")
+	c.Flags().StringVar(&version, "version", "", "version override")
+	return c
+}
+func testCmd() *cobra.Command {
+	var race, coverage bool
+	c := &cobra.Command{Use: "test", Short: "Run Go tests", RunE: func(cmd *cobra.Command, args []string) error {
+		cfg, root, e := load()
+		if e != nil {
+			return e
+		}
+		if !cfg.Test.Enabled && !cmd.Flags().Changed("force") {
+			return fmt.Errorf("tests disabled in configuration")
+		}
+		a := []string{"test", "./..."}
+		if race || cfg.Test.Race {
+			a = append(a, "-race")
+		}
+		if coverage || cfg.Test.Coverage {
+			a = append(a, "-coverprofile=coverage.out")
+		}
+		x := exec.Command("go", a...)
+		x.Dir = root
+		x.Stdout = cmd.OutOrStdout()
+		x.Stderr = cmd.ErrOrStderr()
+		return x.Run()
+	}}
+	c.Flags().BoolVar(&race, "race", false, "enable race detector")
+	c.Flags().BoolVar(&coverage, "coverage", false, "collect coverage")
+	c.Flags().Bool("force", false, "run even when tests are disabled")
+	return c
+}
+func packageCmd() *cobra.Command {
+	return &cobra.Command{Use: "package", Short: "Build and package all configured targets", RunE: func(cmd *cobra.Command, args []string) error { return runPackage(false, "") }}
+}
+func runPackage(snapshot bool, override string) error {
+	cfg, root, e := load()
+	if e != nil {
+		return e
+	}
+	if cfg.Project.Name == "" {
+		cfg.Project.Name = project.DetectName(root)
+	}
+	if e = project.Validate(root, cfg.Project.Main); e != nil {
+		return e
+	}
+	git := vcs.Detect(root, override, snapshot)
+	targets := cfg.ResolveTargets()
+	if len(cfg.Build.GOOS) == 0 && len(cfg.Build.GOARCH) == 0 {
+		targets = []config.Target{{OS: mustOS(), Arch: mustArch()}}
+	}
+	b := builder.Builder{Root: root, Config: cfg, Git: git, Verbose: verbose}
+	files, e := packagerFiles(root, cfg)
+	if e != nil {
+		return e
+	}
+	for _, t := range targets {
+		r, e := b.Build(context.Background(), t)
+		if e != nil {
+			return e
+		}
+		for _, f := range cfg.Package.Formats {
+			ext := f
+			name := fmt.Sprintf("%s_%s_%s.%s", cfg.Project.Name, git.Version, t.String(), ext)
+			dest := filepath.Join(root, cfg.Package.Output, name)
+			if e = packagerCreate(files, r.Binary, dest, f); e != nil {
+				return e
+			}
+			fmt.Println("Packaged", dest)
+		}
+	}
+	return nil
+}
+func mustOS() string   { return runtime.GOOS }
+func mustArch() string { return runtime.GOARCH }
+func packagerFiles(root string, c config.Config) ([]packager.File, error) {
+	return packager.Collect(root, c.Package.Include, c.Package.Exclude)
+}
+func packagerCreate(files []packager.File, binary, dest, format string) error {
+	return packager.Create(files, binary, dest, format)
+}

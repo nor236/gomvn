@@ -1,0 +1,33 @@
+version: 1
+project:
+  name: my-service
+  type: binary
+  main: ./cmd/server
+build:
+  output: dist/bin
+  goos: [linux, windows, darwin]
+  goarch: [amd64, arm64]
+  cgo: 0
+  tags: []
+  ldflags: ["-s -w"]
+  parallel: 2
+test:
+  enabled: true
+  race: false
+  coverage: false
+package:
+  output: dist
+  formats: [tar.gz, zip]
+  include: [configs/*, scripts/*, README.md]
+  exclude: ["*.log"]
+release:
+  enabled: true
+  version: auto
+  checksum: sha256
+  manifest: true
+metadata:
+  package: your/module/internal/version
+  version: Version
+  commit: Commit
+  branch: Branch
+  buildTime: BuildTime

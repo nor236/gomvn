@@ -1,0 +1,70 @@
+package builder
+
+import (
+	"context"
+	"fmt"
+	"github.com/example/gobuild/internal/config"
+	"github.com/example/gobuild/internal/vcs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+type Result struct {
+	Target   config.Target
+	Binary   string
+	Duration time.Duration
+}
+type Builder struct {
+	Root    string
+	Config  config.Config
+	Git     vcs.Info
+	Verbose bool
+}
+
+func (b Builder) Build(ctx context.Context, t config.Target) (Result, error) {
+	name := b.Config.BinaryName()
+	outDir := filepath.Join(b.Root, b.Config.Build.Output, t.String())
+	if err := os.MkdirAll(outDir, 0755); err != nil {
+		return Result{}, err
+	}
+	out := filepath.Join(outDir, t.BinaryName(name))
+	args := []string{"build"}
+	if b.Config.Build.Trimpath != nil && *b.Config.Build.Trimpath {
+		args = append(args, "-trimpath")
+	}
+	if len(b.Config.Build.Tags) > 0 {
+		args = append(args, "-tags", strings.Join(b.Config.Build.Tags, ","))
+	}
+	ld := []string{}
+	pkg := b.Config.Metadata.Package
+	if pkg == "" {
+		pkg = "main"
+	}
+	values := map[string]string{b.Config.Metadata.Version: b.Git.Version, b.Config.Metadata.Commit: b.Git.Commit, b.Config.Metadata.Branch: b.Git.Branch, b.Config.Metadata.BuildTime: time.Now().UTC().Format(time.RFC3339)}
+	for key, val := range values {
+		if key != "" {
+			ld = append(ld, "-X", pkg+"."+key+"="+val)
+		}
+	}
+	ld = append(ld, b.Config.Build.Ldflags...)
+	if len(ld) > 0 {
+		args = append(args, "-ldflags", strings.Join(ld, " "))
+	}
+	args = append(args, "-o", out, b.Config.Project.Main)
+	cmd := exec.CommandContext(ctx, "go", args...)
+	cmd.Dir = b.Root
+	cmd.Env = append(os.Environ(), "GOOS="+t.OS, "GOARCH="+t.Arch, fmt.Sprintf("CGO_ENABLED=%d", b.Config.Build.CGO))
+	start := time.Now()
+	if b.Verbose {
+		fmt.Printf("+ go %s\n", strings.Join(args, " "))
+	}
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	if err := cmd.Run(); err != nil {
+		return Result{}, fmt.Errorf("build %s: %w", t.String(), err)
+	}
+	return Result{Target: t, Binary: out, Duration: time.Since(start)}, nil
+}
