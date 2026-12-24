@@ -90,3 +90,7 @@ Lifecycle hooks are declarative command invocations (command + args), executed w
 Lifecycle hooks are declarative command invocations (command + args), executed without a shell. Hook execution is sequential and stops on the first failure. Optional timeout and project-relative working directory are supported. Hooks are intentionally not a general plugin runtime.
 
 `gobuild verify` reads `manifest.json`, rejects artifact paths escaping the configured output directory, recomputes SHA256 and compares each digest. This is integrity verification, not authenticity verification; signed manifests and artifact provenance attestations remain future work.
+
+## V1.3 workspace behavior
+
+GoBuild delegates workspace/module resolution to the installed Go toolchain (`go list -m -json all`). Only entries marked `Main` are workspace build targets. `build --all-modules` and `test --all-modules` execute each main module independently from its module directory; ordinary commands retain the single-project behavior. `deps` exports the resolved module graph without changing `go.mod` or `go.sum`. Dependency upgrades and cache invalidation policy remain delegated to Go in this release; GoBuild does not maintain a competing dependency or compiler cache.

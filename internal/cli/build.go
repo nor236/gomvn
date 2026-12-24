@@ -16,11 +16,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 )
 
 func buildCmd() *cobra.Command {
-	var all bool
+	var all, allModules bool
 	var targetOS, targetArch, version, reportPath string
 	c := &cobra.Command{Use: "build", Short: "Build the Go project", RunE: func(cmd *cobra.Command, args []string) error {
 		cfg, root, e := load()
@@ -30,8 +31,10 @@ func buildCmd() *cobra.Command {
 		if cfg.Project.Name == "" {
 			cfg.Project.Name = project.DetectName(root)
 		}
-		if e = project.Validate(root, cfg.Project.Main); e != nil {
-			return fmt.Errorf("project validation: %w", e)
+		if !allModules {
+			if e = project.Validate(root, cfg.Project.Main); e != nil {
+				return fmt.Errorf("project validation: %w", e)
+			}
 		}
 		targets := cfg.ResolveTargets()
 		if all && len(cfg.Build.GOOS) == 0 && len(cfg.Build.GOARCH) == 0 {
@@ -45,6 +48,32 @@ func buildCmd() *cobra.Command {
 		}
 		git := vcs.Detect(root, version, false)
 		if _, e = hooks.Run(cmd.Context(), root, cfg.Hooks.PreBuild, cmd.OutOrStdout(), cmd.ErrOrStderr()); e != nil {
+			return e
+		}
+		if allModules {
+			modules, err := project.Modules(root)
+			if err != nil {
+				return err
+			}
+			var failures []string
+			for _, module := range modules {
+				moduleCfg := cfg
+				moduleCfg.Project.Name = project.DetectName(module.Dir)
+				moduleCfg.Project.Main = "."
+				b := builder.Builder{Root: module.Dir, Config: moduleCfg, Git: vcs.Detect(module.Dir, version, false), Verbose: verbose}
+				for _, target := range targets {
+					result, err := b.Build(cmd.Context(), target)
+					if err != nil {
+						failures = append(failures, module.Path+"/"+target.String()+": "+err.Error())
+						continue
+					}
+					fmt.Fprintf(cmd.OutOrStdout(), "Built module %s: %s\n", module.Path, result.Binary)
+				}
+			}
+			if len(failures) > 0 {
+				return fmt.Errorf("workspace build failures: %s", strings.Join(failures, "; "))
+			}
+			_, e = hooks.Run(cmd.Context(), root, cfg.Hooks.PostBuild, cmd.OutOrStdout(), cmd.ErrOrStderr())
 			return e
 		}
 		b := builder.Builder{Root: root, Config: cfg, Git: git, Verbose: verbose}
@@ -72,6 +101,7 @@ func buildCmd() *cobra.Command {
 		return runErr
 	}}
 	c.Flags().BoolVar(&all, "all", false, "build common OS/architecture matrix")
+	c.Flags().BoolVar(&allModules, "all-modules", false, "build every main module in go.work")
 	c.Flags().StringVar(&targetOS, "os", "", "target operating system")
 	c.Flags().StringVar(&targetArch, "arch", "", "target architecture")
 	c.Flags().StringVar(&version, "version", "", "version override")
@@ -79,7 +109,7 @@ func buildCmd() *cobra.Command {
 	return c
 }
 func testCmd() *cobra.Command {
-	var race, coverage bool
+	var race, coverage, allModules bool
 	c := &cobra.Command{Use: "test", Short: "Run Go tests", RunE: func(cmd *cobra.Command, args []string) error {
 		cfg, root, e := load()
 		if e != nil {
@@ -95,7 +125,24 @@ func testCmd() *cobra.Command {
 		if coverage || cfg.Test.Coverage {
 			a = append(a, "-coverprofile=coverage.out")
 		}
-		x := exec.Command("go", a...)
+		if allModules {
+			modules, err := project.Modules(root)
+			if err != nil {
+				return err
+			}
+			for _, module := range modules {
+				fmt.Fprintf(cmd.OutOrStdout(), "Testing module %s\n", module.Path)
+				x := exec.CommandContext(cmd.Context(), "go", a...)
+				x.Dir = module.Dir
+				x.Stdout = cmd.OutOrStdout()
+				x.Stderr = cmd.ErrOrStderr()
+				if err = x.Run(); err != nil {
+					return fmt.Errorf("test module %s: %w", module.Path, err)
+				}
+			}
+			return nil
+		}
+		x := exec.CommandContext(cmd.Context(), "go", a...)
 		x.Dir = root
 		x.Stdout = cmd.OutOrStdout()
 		x.Stderr = cmd.ErrOrStderr()
@@ -103,6 +150,7 @@ func testCmd() *cobra.Command {
 	}}
 	c.Flags().BoolVar(&race, "race", false, "enable race detector")
 	c.Flags().BoolVar(&coverage, "coverage", false, "collect coverage")
+	c.Flags().BoolVar(&allModules, "all-modules", false, "test every main module in go.work")
 	c.Flags().Bool("force", false, "run even when tests are disabled")
 	return c
 }

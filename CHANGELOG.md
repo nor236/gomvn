@@ -20,3 +20,9 @@
 - Added `gobuild verify` to validate release artifacts against manifest SHA256 values.
 - Added integrity verification tests, including tampering and path traversal cases.
 - Propagated CLI cancellation context to package and release subprocesses.
+
+## V1.3
+- Added Go workspace/main-module discovery via `gobuild modules`.
+- Added `build --all-modules` and `test --all-modules` for workspace builds.
+- Added `gobuild deps` to export the resolved Go module dependency/version graph as JSON.
+- Hardened lifecycle hook working-directory validation against symlink escapes.

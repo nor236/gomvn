@@ -34,10 +34,28 @@ func Run(ctx context.Context, root string, list []config.Hook, stdout, stderr in
 			if filepath.IsAbs(h.Dir) {
 				return results, fmt.Errorf("hook %q: dir must be relative", h.Name)
 			}
-			dir = filepath.Join(root, filepath.Clean(h.Dir))
-			rel, err := filepath.Rel(root, dir)
+			rootAbs, err := filepath.Abs(root)
+			if err != nil {
+				return results, err
+			}
+			dir = filepath.Join(rootAbs, filepath.Clean(h.Dir))
+			rel, err := filepath.Rel(rootAbs, dir)
 			if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 				return results, fmt.Errorf("hook %q: dir escapes project root", h.Name)
+			}
+			// Resolve symlinks on both sides to prevent a lexically-contained path
+			// from escaping through a symlink in the project tree.
+			rootReal, err := filepath.EvalSymlinks(rootAbs)
+			if err != nil {
+				return results, fmt.Errorf("hook %q: resolve project root: %w", h.Name, err)
+			}
+			dirReal, err := filepath.EvalSymlinks(dir)
+			if err != nil {
+				return results, fmt.Errorf("hook %q: resolve working directory: %w", h.Name, err)
+			}
+			realRel, err := filepath.Rel(rootReal, dirReal)
+			if err != nil || realRel == ".." || strings.HasPrefix(realRel, ".."+string(filepath.Separator)) {
+				return results, fmt.Errorf("hook %q: dir escapes project root through symlink", h.Name)
 			}
 		}
 		hctx := ctx

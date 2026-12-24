@@ -123,3 +123,19 @@ hooks:
 ```
 
 After a release manifest has been generated, run `gobuild verify` to recalculate SHA256 for every listed artifact and fail if an artifact is missing, modified, or has an unsafe path.
+
+## V1.3 workspace and dependency commands
+
+```bash
+# List main modules in the current go.work (or the current go.mod)
+gobuild modules
+
+# Build/test all main modules in the workspace
+gobuild build --all-modules
+gobuild test --all-modules
+
+# Export the resolved module graph and versions
+gobuild deps --output dist/dependencies.json
+```
+
+`--all-modules` operates on main modules reported by `go list -m -json all`; dependencies are not treated as build targets. Each module is built from its own directory. The dependency report records the versions selected by the Go toolchain and does not automatically upgrade dependencies.
