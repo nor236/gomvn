@@ -160,3 +160,26 @@ gobuild release --all-modules
 ```
 
 多 Module 发布时，每个 Module 独立构建；归档文件统一写入 `package.output`，文件名带 Module 目录标识，`manifest.json` 中通过 `module` 字段标识来源。任一 Module 的测试或构建失败，Release 即终止，不生成成功发布清单。V1.4 使用顺序编排，避免多个 Module 同时写入相同输出目录。
+
+## V1.5: profiles and incremental build cache
+
+Select a profile globally:
+
+```bash
+gobuild --profile dev build
+gobuild --profile test test
+gobuild --profile prod release --all-modules
+```
+
+Enable the task cache in `gobuild.yml`:
+
+```yaml
+cache:
+  enabled: true
+```
+
+GoBuild stores task fingerprints in `.gobuild/cache`. A cached executable is reused only when the fingerprint and output both match. The fingerprint covers relevant Go source files, module/workspace manifests, the Go toolchain version, build arguments and target environment. Go's own compiler/module caches remain managed by the Go toolchain.
+
+Workspace modules are classified by the entry package name. `package main` modules produce executable artifacts; library modules are skipped by executable build/package steps and remain included in tests.
+
+Profiles currently overlay the complete `build` and `test` sections. Define all desired values within each profile rather than expecting field-by-field deep merge.

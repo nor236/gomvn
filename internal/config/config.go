@@ -11,15 +11,43 @@ import (
 )
 
 type Config struct {
-	Version  int      `yaml:"version"`
-	Project  Project  `yaml:"project"`
-	Build    Build    `yaml:"build"`
-	Test     Test     `yaml:"test"`
-	Package  Package  `yaml:"package"`
-	Release  Release  `yaml:"release"`
-	Metadata Metadata `yaml:"metadata"`
-	Hooks    Hooks    `yaml:"hooks"`
+	Version  int                `yaml:"version"`
+	Project  Project            `yaml:"project"`
+	Build    Build              `yaml:"build"`
+	Test     Test               `yaml:"test"`
+	Package  Package            `yaml:"package"`
+	Release  Release            `yaml:"release"`
+	Metadata Metadata           `yaml:"metadata"`
+	Hooks    Hooks              `yaml:"hooks"`
+	Cache    Cache              `yaml:"cache"`
+	Profiles map[string]Profile `yaml:"profiles"`
 }
+type Cache struct {
+	Enabled bool `yaml:"enabled"`
+}
+type Profile struct {
+	Build *Build `yaml:"build"`
+	Test  *Test  `yaml:"test"`
+}
+
+func (c *Config) ApplyProfile(name string) error {
+	if name == "" {
+		return nil
+	}
+	p, ok := c.Profiles[name]
+	if !ok {
+		return fmt.Errorf("unknown profile %q", name)
+	}
+	if p.Build != nil {
+		c.Build = *p.Build
+	}
+	if p.Test != nil {
+		c.Test = *p.Test
+	}
+	c.ApplyDefaults()
+	return c.Validate()
+}
+
 type Project struct {
 	Name string `yaml:"name"`
 	Type string `yaml:"type"`
@@ -96,8 +124,8 @@ func Load(path string) (Config, error) {
 	return c, c.Validate()
 }
 func (c Config) Validate() error {
-	if c.Project.Type != "" && c.Project.Type != "binary" {
-		return fmt.Errorf("project.type: only binary is supported in MVP")
+	if c.Project.Type != "" && c.Project.Type != "binary" && c.Project.Type != "library" {
+		return fmt.Errorf("project.type must be binary or library")
 	}
 	if c.Build.CGO != 0 && c.Build.CGO != 1 {
 		return errors.New("build.cgo must be 0 or 1")

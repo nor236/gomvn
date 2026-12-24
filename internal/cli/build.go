@@ -57,6 +57,14 @@ func buildCmd() *cobra.Command {
 			}
 			var failures []string
 			for _, module := range modules {
+				moduleType, typeErr := project.DetectType(module.Dir, cfg.Project.Main)
+				if typeErr != nil {
+					return typeErr
+				}
+				if moduleType == "library" {
+					fmt.Fprintf(cmd.OutOrStdout(), "Skipped library module %s\n", module.Path)
+					continue
+				}
 				moduleCfg := cfg
 				moduleCfg.Project.Name = moduleSlug(module)
 				if moduleCfg.Project.Main == "" {

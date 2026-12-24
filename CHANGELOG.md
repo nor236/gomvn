@@ -34,3 +34,9 @@
 - Added module identity to release artifact manifest entries.
 - Unified sequential test/build/package orchestration across main modules.
 - Kept single-module commands backward-compatible.
+
+## V1.5.0
+- Added dev/test/prod profile overlays selectable with `--profile`.
+- Added opt-in task fingerprint cache under `.gobuild/cache`; fingerprints include source inputs, Go version, build arguments and target environment.
+- Added module entry-package classification; Workspace lifecycle skips library modules as executable artifacts.
+- Added cache fingerprint and record tests.

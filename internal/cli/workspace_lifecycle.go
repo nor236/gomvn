@@ -51,6 +51,13 @@ func moduleSlug(m project.Module) string {
 func buildWorkspace(ctx context.Context, cfg config.Config, modules []project.Module, targets []config.Target, version string, snapshot bool) ([]workspaceArtifact, error) {
 	var artifacts []workspaceArtifact
 	for _, module := range modules {
+		moduleType, typeErr := project.DetectType(module.Dir, cfg.Project.Main)
+		if typeErr != nil {
+			return nil, typeErr
+		}
+		if moduleType == "library" {
+			continue
+		}
 		moduleCfg := cfg
 		moduleCfg.Project.Name = moduleSlug(module)
 		if moduleCfg.Project.Main == "" {

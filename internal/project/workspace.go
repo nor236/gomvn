@@ -54,3 +54,20 @@ func Modules(root string) ([]Module, error) {
 	sort.Slice(modules, func(i, j int) bool { return modules[i].Dir < modules[j].Dir })
 	return modules, nil
 }
+
+// DetectType classifies a module entry package as binary or library using go list.
+func DetectType(dir, main string) (string, error) {
+	if main == "" {
+		main = "."
+	}
+	cmd := exec.Command("go", "list", "-f", "{{.Name}}", main)
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("detect module type in %s: %w", dir, err)
+	}
+	if strings.TrimSpace(string(out)) == "main" {
+		return "binary", nil
+	}
+	return "library", nil
+}

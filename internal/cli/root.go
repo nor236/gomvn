@@ -12,6 +12,7 @@ import (
 
 var cfgFile string
 var verbose bool
+var profileName string
 
 func Execute() {
 	if err := NewRoot().Execute(); err != nil {
@@ -23,6 +24,7 @@ func NewRoot() *cobra.Command {
 	r := &cobra.Command{Use: "gobuild", Short: "Lightweight Go build and release tool", SilenceUsage: true}
 	r.PersistentFlags().StringVarP(&cfgFile, "config", "c", "gobuild.yml", "configuration file")
 	r.PersistentFlags().BoolVarP(&verbose, "verbose", "v", false, "verbose output")
+	r.PersistentFlags().StringVar(&profileName, "profile", "", "configuration profile (dev/test/prod)")
 	r.AddCommand(initCmd(), validateCmd(), infoCmd(), buildCmd(), testCmd(), packageCmd(), releaseCmd(), verifyCmd(), modulesCmd(), depsCmd(), cleanCmd())
 	return r
 }
@@ -45,6 +47,9 @@ func load() (config.Config, string, error) {
 		return c, root, e
 	}
 	c.ApplyDefaults()
+	if e = c.ApplyProfile(profileName); e != nil {
+		return c, root, e
+	}
 	if c.Project.Name == "" {
 		c.Project.Name = project.DetectName(root)
 	}

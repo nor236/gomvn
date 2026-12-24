@@ -13,6 +13,7 @@ import (
 )
 
 type Result struct {
+	Cached   bool
 	Target   config.Target
 	Binary   string
 	Duration time.Duration
@@ -25,6 +26,9 @@ type Builder struct {
 }
 
 func (b Builder) Build(ctx context.Context, t config.Target) (Result, error) {
+	if b.Config.Project.Type == "library" {
+		return Result{}, fmt.Errorf("library module %s has no executable artifact", b.Root)
+	}
 	name := b.Config.BinaryName()
 	outDir := filepath.Join(b.Root, b.Config.Build.Output, t.String())
 	if err := os.MkdirAll(outDir, 0755); err != nil {
@@ -54,13 +58,17 @@ func (b Builder) Build(ctx context.Context, t config.Target) (Result, error) {
 		args = append(args, "-ldflags", strings.Join(ld, " "))
 	}
 	args = append(args, "-o", out, b.Config.Project.Main)
+	env := map[string]string{"GOOS": t.OS, "GOARCH": t.Arch, "CGO_ENABLED": fmt.Sprintf("%d", b.Config.Build.CGO)}
+	fp, fpErr := fingerprint(b.Root, args, env)
+	if fpErr != nil {
+		return Result{}, fpErr
+	}
+	if b.Config.Cache.Enabled && cacheHit(b.Root, out, fp) {
+		return Result{Target: t, Binary: out, Cached: true}, nil
+	}
 	cmd := exec.CommandContext(ctx, "go", args...)
 	cmd.Dir = b.Root
-	cmd.Env = mergeEnv(os.Environ(), map[string]string{
-		"GOOS":        t.OS,
-		"GOARCH":      t.Arch,
-		"CGO_ENABLED": fmt.Sprintf("%d", b.Config.Build.CGO),
-	})
+	cmd.Env = mergeEnv(os.Environ(), env)
 	start := time.Now()
 	if b.Verbose {
 		fmt.Printf("+ go %s\n", strings.Join(args, " "))
@@ -69,6 +77,11 @@ func (b Builder) Build(ctx context.Context, t config.Target) (Result, error) {
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
 		return Result{}, fmt.Errorf("build %s: %w", t.String(), err)
+	}
+	if b.Config.Cache.Enabled {
+		if err := cacheStore(b.Root, out, fp); err != nil {
+			return Result{}, err
+		}
 	}
 	return Result{Target: t, Binary: out, Duration: time.Since(start)}, nil
 }
