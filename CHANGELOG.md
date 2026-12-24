@@ -11,3 +11,12 @@
 - Archive files are written to a temporary file and finalized before replacing the destination.
 - Propagated directory-walk and archive-close errors.
 - Added lifecycle and packager unit tests.
+
+
+## V1.2
+
+- Added declarative pre/post lifecycle hooks for build, package and release.
+- Hooks support argument arrays, project-relative working directories, environment overrides and timeouts; no shell is invoked.
+- Added `gobuild verify` to validate release artifacts against manifest SHA256 values.
+- Added integrity verification tests, including tampering and path traversal cases.
+- Propagated CLI cancellation context to package and release subprocesses.

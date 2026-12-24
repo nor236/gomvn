@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/example/gobuild/internal/builder"
 	"github.com/example/gobuild/internal/config"
+	"github.com/example/gobuild/internal/hooks"
 	"github.com/example/gobuild/internal/lifecycle"
 	"github.com/example/gobuild/internal/packager"
 	"github.com/example/gobuild/internal/project"
@@ -43,6 +44,9 @@ func buildCmd() *cobra.Command {
 			targets = []config.Target{{OS: targetOS, Arch: targetArch}}
 		}
 		git := vcs.Detect(root, version, false)
+		if _, e = hooks.Run(cmd.Context(), root, cfg.Hooks.PreBuild, cmd.OutOrStdout(), cmd.ErrOrStderr()); e != nil {
+			return e
+		}
 		b := builder.Builder{Root: root, Config: cfg, Git: git, Verbose: verbose}
 		results, runErr := lifecycle.RunTargets(cmd.Context(), targets, cfg.Build.Parallel, func(ctx context.Context, target config.Target) (string, error) {
 			result, err := b.Build(ctx, target)
@@ -53,6 +57,11 @@ func buildCmd() *cobra.Command {
 				fmt.Fprintf(cmd.OutOrStdout(), "Built %s (%s) in %s\n", result.Output, result.Target.String(), result.Duration.Round(time.Millisecond))
 			} else {
 				fmt.Fprintf(cmd.ErrOrStderr(), "Failed %s: %s\n", result.Target.String(), result.Error)
+			}
+		}
+		if runErr == nil {
+			if _, e = hooks.Run(cmd.Context(), root, cfg.Hooks.PostBuild, cmd.OutOrStdout(), cmd.ErrOrStderr()); e != nil {
+				return e
 			}
 		}
 		if reportPath != "" {
@@ -98,9 +107,9 @@ func testCmd() *cobra.Command {
 	return c
 }
 func packageCmd() *cobra.Command {
-	return &cobra.Command{Use: "package", Short: "Build and package all configured targets", RunE: func(cmd *cobra.Command, args []string) error { return runPackage(false, "") }}
+	return &cobra.Command{Use: "package", Short: "Build and package all configured targets", RunE: func(cmd *cobra.Command, args []string) error { return runPackage(cmd.Context(), false, "") }}
 }
-func runPackage(snapshot bool, override string) error {
+func runPackage(ctx context.Context, snapshot bool, override string) error {
 	cfg, root, e := load()
 	if e != nil {
 		return e
@@ -112,6 +121,9 @@ func runPackage(snapshot bool, override string) error {
 		return e
 	}
 	git := vcs.Detect(root, override, snapshot)
+	if _, e = hooks.Run(ctx, root, cfg.Hooks.PrePackage, os.Stdout, os.Stderr); e != nil {
+		return e
+	}
 	targets := cfg.ResolveTargets()
 	if len(cfg.Build.GOOS) == 0 && len(cfg.Build.GOARCH) == 0 {
 		targets = []config.Target{{OS: mustOS(), Arch: mustArch()}}
@@ -122,7 +134,7 @@ func runPackage(snapshot bool, override string) error {
 		return e
 	}
 	for _, t := range targets {
-		r, e := b.Build(context.Background(), t)
+		r, e := b.Build(ctx, t)
 		if e != nil {
 			return e
 		}
@@ -136,7 +148,8 @@ func runPackage(snapshot bool, override string) error {
 			fmt.Println("Packaged", dest)
 		}
 	}
-	return nil
+	_, e = hooks.Run(ctx, root, cfg.Hooks.PostPackage, os.Stdout, os.Stderr)
+	return e
 }
 func mustOS() string   { return runtime.GOOS }
 func mustArch() string { return runtime.GOARCH }

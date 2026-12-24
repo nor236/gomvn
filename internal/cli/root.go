@@ -23,7 +23,7 @@ func NewRoot() *cobra.Command {
 	r := &cobra.Command{Use: "gobuild", Short: "Lightweight Go build and release tool", SilenceUsage: true}
 	r.PersistentFlags().StringVarP(&cfgFile, "config", "c", "gobuild.yml", "configuration file")
 	r.PersistentFlags().BoolVarP(&verbose, "verbose", "v", false, "verbose output")
-	r.AddCommand(initCmd(), validateCmd(), infoCmd(), buildCmd(), testCmd(), packageCmd(), releaseCmd(), cleanCmd())
+	r.AddCommand(initCmd(), validateCmd(), infoCmd(), buildCmd(), testCmd(), packageCmd(), releaseCmd(), verifyCmd(), cleanCmd())
 	return r
 }
 func load() (config.Config, string, error) {

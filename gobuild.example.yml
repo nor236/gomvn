@@ -31,3 +31,29 @@ metadata:
   commit: Commit
   branch: Branch
   buildTime: BuildTime
+
+# Optional lifecycle hooks. Commands are executed directly (not through a shell).
+hooks:
+  preBuild:
+    - name: generate-code
+      command: go
+      args: [generate, ./...]
+      timeout: 2m
+  postBuild: []
+  prePackage: []
+  postPackage: []
+  preRelease: []
+  postRelease: []
+
+# Optional lifecycle hooks. Commands are executed directly (not through a shell).
+hooks:
+  preBuild:
+    - name: generate-code
+      command: go
+      args: [generate, ./...]
+      timeout: 2m
+  postBuild: []
+  prePackage: []
+  postPackage: []
+  preRelease: []
+  postRelease: []

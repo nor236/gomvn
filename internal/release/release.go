@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -58,4 +59,34 @@ func Write(root, output string, m Manifest) error {
 		return e
 	}
 	return os.WriteFile(filepath.Join(dir, "manifest.json"), append(b, '\n'), 0644)
+}
+
+// Verify checks every artifact listed in a manifest against its SHA256 digest.
+func Verify(root, output string) error {
+	path := filepath.Join(root, output, "manifest.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("read manifest: %w", err)
+	}
+	var m Manifest
+	if err = json.Unmarshal(data, &m); err != nil {
+		return fmt.Errorf("parse manifest: %w", err)
+	}
+	if len(m.Artifacts) == 0 {
+		return fmt.Errorf("manifest contains no artifacts")
+	}
+	for _, a := range m.Artifacts {
+		clean := filepath.Clean(a.Name)
+		if filepath.IsAbs(a.Name) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+			return fmt.Errorf("unsafe artifact path %q", a.Name)
+		}
+		actual, e := Hash(filepath.Join(root, output, clean))
+		if e != nil {
+			return fmt.Errorf("artifact %s: %w", a.Name, e)
+		}
+		if !strings.EqualFold(actual, a.SHA256) {
+			return fmt.Errorf("artifact %s checksum mismatch: expected %s, got %s", a.Name, a.SHA256, actual)
+		}
+	}
+	return nil
 }

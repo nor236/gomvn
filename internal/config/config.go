@@ -18,6 +18,7 @@ type Config struct {
 	Package  Package  `yaml:"package"`
 	Release  Release  `yaml:"release"`
 	Metadata Metadata `yaml:"metadata"`
+	Hooks    Hooks    `yaml:"hooks"`
 }
 type Project struct {
 	Name string `yaml:"name"`
@@ -57,6 +58,23 @@ type Metadata struct {
 	Branch    string `yaml:"branch"`
 	BuildTime string `yaml:"buildTime"`
 	Package   string `yaml:"package"`
+}
+
+type Hooks struct {
+	PreBuild    []Hook `yaml:"preBuild"`
+	PostBuild   []Hook `yaml:"postBuild"`
+	PrePackage  []Hook `yaml:"prePackage"`
+	PostPackage []Hook `yaml:"postPackage"`
+	PreRelease  []Hook `yaml:"preRelease"`
+	PostRelease []Hook `yaml:"postRelease"`
+}
+type Hook struct {
+	Name    string            `yaml:"name"`
+	Command string            `yaml:"command"`
+	Args    []string          `yaml:"args"`
+	Dir     string            `yaml:"dir"`
+	Env     map[string]string `yaml:"env"`
+	Timeout string            `yaml:"timeout"`
 }
 
 func Defaults() Config {

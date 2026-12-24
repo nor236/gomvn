@@ -76,3 +76,17 @@ Parallel build configuration is reserved but sequential execution is used in the
 - `--report` 生成有效 JSON。
 - 打包结果可被标准 ZIP/TAR 工具读取。
 - 路径穿越输入被拒绝。
+
+
+## V1.2 Hooks and verification
+
+Lifecycle hooks are declarative command invocations (command + args), executed without a shell. This avoids shell interpolation surprises and keeps behavior consistent across supported operating systems. Hook execution is sequential and stops on the first failure. Optional timeout and project-relative working directory are supported. Hooks are intentionally not a general plugin runtime: they cannot mutate GoBuild's in-memory pipeline or register new lifecycle phases.
+
+`gobuild verify` reads `manifest.json`, rejects artifact paths escaping the configured output directory, recomputes SHA256 and compares each digest. This is integrity verification, not authenticity verification; signed manifests and artifact provenance attestations remain future work.
+
+
+## V1.2 Hooks and verification
+
+Lifecycle hooks are declarative command invocations (command + args), executed without a shell. Hook execution is sequential and stops on the first failure. Optional timeout and project-relative working directory are supported. Hooks are intentionally not a general plugin runtime.
+
+`gobuild verify` reads `manifest.json`, rejects artifact paths escaping the configured output directory, recomputes SHA256 and compares each digest. This is integrity verification, not authenticity verification; signed manifests and artifact provenance attestations remain future work.

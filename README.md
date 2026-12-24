@@ -32,6 +32,7 @@ gobuild build [--all | --os linux --arch amd64]
 gobuild test [--race] [--coverage]
 gobuild package
 gobuild release [--snapshot] [--version 1.2.3]
+gobuild verify
 gobuild clean
 ```
 
@@ -62,7 +63,6 @@ Configure `metadata.package: your/module/internal/version` to inject these varia
 - One Go module per project.
 - No Docker, remote artifact registry, code signing, SBOM, or plugin runtime.
 - CGO cross-compilation requires the user to provide a compatible C toolchain.
-- Builds currently run sequentially; `build.parallel` is reserved for the next iteration.
 - `package.include` uses Go `filepath.Glob` patterns; recursive `**` semantics are not guaranteed by the standard library.
 
 ### 并发构建与报告（V1.1）
@@ -81,3 +81,45 @@ gobuild build --all --report dist/build-report.json
 ```
 
 报告包含每个目标的状态、输出路径、耗时和失败原因。构建目录和打包目录必须位于项目根目录内；`clean` 会拒绝删除项目根目录或根目录之外的路径。
+
+
+### Lifecycle hooks and artifact verification (V1.2)
+
+Hooks are optional and run sequentially at the configured lifecycle boundary. A hook is an executable plus an argument array; GoBuild does not invoke a shell, so shell expansion and pipelines are intentionally not supported. Hook working directories must remain inside the project root. A timeout such as `2m` can be configured.
+
+```yaml
+hooks:
+  preBuild:
+    - name: generate
+      command: go
+      args: [generate, ./...]
+      timeout: 2m
+  postBuild: []
+  prePackage: []
+  postPackage: []
+  preRelease: []
+  postRelease: []
+```
+
+After a release manifest has been generated, run `gobuild verify` to recalculate SHA256 for every listed artifact and fail if an artifact is missing, modified, or has an unsafe path.
+
+
+### Lifecycle hooks and artifact verification (V1.2)
+
+Hooks are optional and run sequentially at the configured lifecycle boundary. A hook is an executable plus an argument array; GoBuild does not invoke a shell, so shell expansion and pipelines are intentionally not supported. Hook working directories must remain inside the project root. A timeout such as `2m` can be configured.
+
+```yaml
+hooks:
+  preBuild:
+    - name: generate
+      command: go
+      args: [generate, ./...]
+      timeout: 2m
+  postBuild: []
+  prePackage: []
+  postPackage: []
+  preRelease: []
+  postRelease: []
+```
+
+After a release manifest has been generated, run `gobuild verify` to recalculate SHA256 for every listed artifact and fail if an artifact is missing, modified, or has an unsafe path.
