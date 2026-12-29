@@ -4,31 +4,35 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/nor236/gomvn/internal/builder"
-	"github.com/nor236/gomvn/internal/config"
-	"github.com/nor236/gomvn/internal/hooks"
-	"github.com/nor236/gomvn/internal/lifecycle"
-	"github.com/nor236/gomvn/internal/packager"
-	"github.com/nor236/gomvn/internal/project"
-	"github.com/nor236/gomvn/internal/vcs"
-	"github.com/spf13/cobra"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/nor236/gomvn/internal/archivename"
+	"github.com/nor236/gomvn/internal/builder"
+	"github.com/nor236/gomvn/internal/config"
+	"github.com/nor236/gomvn/internal/hooks"
+	"github.com/nor236/gomvn/internal/lifecycle"
+	"github.com/nor236/gomvn/internal/logging"
+	"github.com/nor236/gomvn/internal/packager"
+	"github.com/nor236/gomvn/internal/project"
+	"github.com/nor236/gomvn/internal/vcs"
+	"github.com/spf13/cobra"
 )
 
 func buildCmd() *cobra.Command {
 	var all, allModules bool
 	var targetOS, targetArch, version, reportPath string
 	c := &cobra.Command{Use: "build", Short: "Build the Go project", RunE: func(cmd *cobra.Command, args []string) error {
-		log := commandLogger(cmd.OutOrStdout(), cmd.ErrOrStderr())
+		log := commandLogger(cmd.ErrOrStderr())
 		log.Section("Build")
+		start := time.Now()
 		cfg, root, e := load()
 		if e != nil {
-			log.Error("config", e.Error(), nil)
 			return e
 		}
 		if cfg.Project.Name == "" {
@@ -50,15 +54,32 @@ func buildCmd() *cobra.Command {
 			targets = []config.Target{{OS: targetOS, Arch: targetArch}}
 		}
 		git := vcs.Detect(root, version, false)
-		log.Info("build", "starting build", map[string]interface{}{"project": cfg.Project.Name, "profile": profileName, "targets": len(targets)})
-		if _, e = hooks.Run(cmd.Context(), root, cfg.Hooks.PreBuild, cmd.OutOrStdout(), cmd.ErrOrStderr()); e != nil {
-			return e
+		startFields := map[string]interface{}{
+			"project": cfg.Project.Name,
+			"root":    root,
+			"targets": len(targets),
+		}
+		if profileName != "" {
+			startFields["profile"] = profileName
+		}
+		if allModules {
+			startFields["all_modules"] = true
+		}
+		log.Info("build", "starting", startFields)
+		stage := log.WithIndent(1)
+		detail := log.WithIndent(2)
+		if len(cfg.Hooks.PreBuild) > 0 {
+			stage.Info("build", "running pre-build hooks", nil)
+			if _, e = hooks.RunLogged(cmd.Context(), root, cfg.Hooks.PreBuild, cmd.OutOrStdout(), cmd.ErrOrStderr(), detail); e != nil {
+				return e
+			}
 		}
 		if allModules {
 			modules, err := project.Modules(root)
 			if err != nil {
 				return err
 			}
+			stage.Info("build", "building workspace modules", map[string]interface{}{"modules": len(modules)})
 			var failures []string
 			for _, module := range modules {
 				moduleType, typeErr := project.DetectType(module.Dir, cfg.Project.Main)
@@ -66,7 +87,7 @@ func buildCmd() *cobra.Command {
 					return typeErr
 				}
 				if moduleType == "library" {
-					log.Warn("module", "skipping library module", map[string]interface{}{"module": module.Path})
+					detail.Info("build", "skipping library module", map[string]interface{}{"module": moduleLabel(module)})
 					continue
 				}
 				moduleCfg := cfg
@@ -74,41 +95,47 @@ func buildCmd() *cobra.Command {
 				if moduleCfg.Project.Main == "" {
 					moduleCfg.Project.Main = "."
 				}
-				b := builder.Builder{Root: module.Dir, Config: moduleCfg, Git: vcs.Detect(module.Dir, version, false), Verbose: verbose}
+				detail.Info("build", "building module", map[string]interface{}{
+					"module":  moduleLabel(module),
+					"targets": len(targets),
+				})
+				b := builder.Builder{Root: module.Dir, Config: moduleCfg, Git: vcs.Detect(module.Dir, version, false), Verbose: verbose, Log: detail.WithIndent(1)}
 				for _, target := range targets {
-					result, err := b.Build(cmd.Context(), target)
-					if err != nil {
-						failures = append(failures, module.Path+"/"+target.String()+": "+err.Error())
+					if _, err := b.Build(cmd.Context(), target); err != nil {
+						failures = append(failures, moduleLabel(module)+"/"+target.String()+": "+err.Error())
 						break
 					}
-					log.Info("build", "module target built", map[string]interface{}{"module": module.Path, "target": target.String(), "output": result.Binary, "cached": result.Cached, "duration": result.Duration.Round(time.Millisecond).String()})
 				}
 			}
 			if len(failures) > 0 {
 				return fmt.Errorf("workspace build failures: %s", strings.Join(failures, "; "))
 			}
-			_, e = hooks.Run(cmd.Context(), root, cfg.Hooks.PostBuild, cmd.OutOrStdout(), cmd.ErrOrStderr())
-			if e != nil {
-				log.Error("build", "post-build hook failed", map[string]interface{}{"error": e.Error()})
-				return e
+			if len(cfg.Hooks.PostBuild) > 0 {
+				stage.Info("build", "running post-build hooks", nil)
+				if _, e = hooks.RunLogged(cmd.Context(), root, cfg.Hooks.PostBuild, cmd.OutOrStdout(), cmd.ErrOrStderr(), detail); e != nil {
+					return e
+				}
 			}
-			log.Info("success", "workspace build completed", map[string]interface{}{"modules": len(modules), "targets_per_module": len(targets)})
+			log.Info("build", "complete", map[string]interface{}{
+				"status":             "success",
+				"modules":            len(modules),
+				"targets_per_module": len(targets),
+				"duration":           time.Since(start),
+			})
 			return nil
 		}
-		b := builder.Builder{Root: root, Config: cfg, Git: git, Verbose: verbose}
+		b := builder.Builder{Root: root, Config: cfg, Git: git, Verbose: verbose, Log: detail}
+		stage.Info("build", "building targets", map[string]interface{}{
+			"targets":  len(targets),
+			"parallel": cfg.Build.Parallel,
+		})
 		results, runErr := lifecycle.RunTargets(cmd.Context(), targets, cfg.Build.Parallel, func(ctx context.Context, target config.Target) (string, error) {
 			result, err := b.Build(ctx, target)
 			return result.Binary, err
 		})
-		for _, result := range results {
-			if result.Status == "success" {
-				log.Info("build", "target built", map[string]interface{}{"target": result.Target.String(), "output": result.Output, "duration": result.Duration.Round(time.Millisecond).String()})
-			} else {
-				log.Error("build", "target failed", map[string]interface{}{"target": result.Target.String(), "error": result.Error})
-			}
-		}
-		if runErr == nil {
-			if _, e = hooks.Run(cmd.Context(), root, cfg.Hooks.PostBuild, cmd.OutOrStdout(), cmd.ErrOrStderr()); e != nil {
+		if runErr == nil && len(cfg.Hooks.PostBuild) > 0 {
+			stage.Info("build", "running post-build hooks", nil)
+			if _, e = hooks.RunLogged(cmd.Context(), root, cfg.Hooks.PostBuild, cmd.OutOrStdout(), cmd.ErrOrStderr(), detail); e != nil {
 				return e
 			}
 		}
@@ -116,13 +143,17 @@ func buildCmd() *cobra.Command {
 			if err := writeBuildReport(root, reportPath, results); err != nil {
 				return err
 			}
+			stage.Info("build", "report written", map[string]interface{}{"path": reportPath})
 		}
 		if runErr != nil {
-			log.Error("build", "build failed", map[string]interface{}{"error": runErr.Error()})
-		} else {
-			log.Info("success", "build completed", map[string]interface{}{"targets": len(results)})
+			return runErr
 		}
-		return runErr
+		log.Info("build", "complete", map[string]interface{}{
+			"status":   "success",
+			"targets":  len(results),
+			"duration": time.Since(start),
+		})
+		return nil
 	}}
 	c.Flags().BoolVar(&all, "all", false, "build common OS/architecture matrix")
 	c.Flags().BoolVar(&allModules, "all-modules", false, "build every main module in go.work")
@@ -135,8 +166,9 @@ func buildCmd() *cobra.Command {
 func testCmd() *cobra.Command {
 	var race, coverage, allModules bool
 	c := &cobra.Command{Use: "test", Short: "Run Go tests", RunE: func(cmd *cobra.Command, args []string) error {
-		log := commandLogger(cmd.OutOrStdout(), cmd.ErrOrStderr())
+		log := commandLogger(cmd.ErrOrStderr())
 		log.Section("Test")
+		start := time.Now()
 		cfg, root, e := load()
 		if e != nil {
 			return e
@@ -144,45 +176,75 @@ func testCmd() *cobra.Command {
 		if !cfg.Test.Enabled && !cmd.Flags().Changed("force") {
 			return fmt.Errorf("tests disabled in configuration")
 		}
+		useRace := race || cfg.Test.Race
+		useCoverage := coverage || cfg.Test.Coverage
 		a := []string{"test", "./..."}
-		if race || cfg.Test.Race {
+		if useRace {
 			a = append(a, "-race")
 		}
-		if coverage || cfg.Test.Coverage {
+		if useCoverage {
 			a = append(a, "-coverprofile=coverage.out")
 		}
+		stage := log.WithIndent(1)
 		if allModules {
 			modules, err := project.Modules(root)
 			if err != nil {
 				return err
 			}
-			for _, module := range modules {
-				log.Info("test", "testing module", map[string]interface{}{"module": module.Path})
-				x := exec.CommandContext(cmd.Context(), "go", a...)
-				x.Dir = module.Dir
-				x.Stdout = cmd.OutOrStdout()
-				x.Stderr = cmd.ErrOrStderr()
-				started := time.Now()
-				if err = x.Run(); err != nil {
-					log.Error("test", "module tests failed", map[string]interface{}{"module": module.Path, "duration": time.Since(started).Round(time.Millisecond).String(), "error": err.Error()})
-					return fmt.Errorf("test module %s: %w", module.Path, err)
-				}
-				log.Info("success", "module tests passed", map[string]interface{}{"module": module.Path, "duration": time.Since(started).Round(time.Millisecond).String()})
+			log.Info("test", "starting", map[string]interface{}{
+				"project":  cfg.Project.Name,
+				"root":     root,
+				"modules":  len(modules),
+				"race":     useRace,
+				"coverage": useCoverage,
+			})
+			stage.Info("test", "testing workspace modules", map[string]interface{}{"modules": len(modules)})
+			testCfg := cfg
+			testCfg.Test.Race = useRace
+			testCfg.Test.Coverage = useCoverage
+			if e = testWorkspace(cmd.Context(), modules, testCfg, cmd.OutOrStdout(), cmd.ErrOrStderr(), stage.WithIndent(1)); e != nil {
+				return e
 			}
+			log.Info("test", "complete", map[string]interface{}{
+				"status":   "success",
+				"modules":  len(modules),
+				"duration": time.Since(start),
+			})
 			return nil
 		}
+		log.Info("test", "starting", map[string]interface{}{
+			"project":  cfg.Project.Name,
+			"root":     root,
+			"race":     useRace,
+			"coverage": useCoverage,
+		})
 		x := exec.CommandContext(cmd.Context(), "go", a...)
 		x.Dir = root
 		x.Stdout = cmd.OutOrStdout()
 		x.Stderr = cmd.ErrOrStderr()
 		started := time.Now()
-		log.Info("test", "running go test", map[string]interface{}{"directory": root, "race": race || cfg.Test.Race, "coverage": coverage || cfg.Test.Coverage})
+		stage.Info("test", "running go test", map[string]interface{}{
+			"directory": root,
+			"race":      useRace,
+			"coverage":  useCoverage,
+		})
 		err := x.Run()
 		if err != nil {
-			log.Error("test", "tests failed", map[string]interface{}{"duration": time.Since(started).Round(time.Millisecond).String(), "error": err.Error()})
+			stage.Error("test", "tests failed", map[string]interface{}{
+				"root":     root,
+				"duration": time.Since(started),
+				"error":    err.Error(),
+			})
 			return err
 		}
-		log.Info("success", "tests passed", map[string]interface{}{"duration": time.Since(started).Round(time.Millisecond).String()})
+		stage.Info("test", "tests passed", map[string]interface{}{
+			"root":     root,
+			"duration": time.Since(started),
+		})
+		log.Info("test", "complete", map[string]interface{}{
+			"status":   "success",
+			"duration": time.Since(start),
+		})
 		return nil
 	}}
 	c.Flags().BoolVar(&race, "race", false, "enable race detector")
@@ -193,13 +255,16 @@ func testCmd() *cobra.Command {
 }
 func packageCmd() *cobra.Command {
 	var allModules bool
-	c := &cobra.Command{Use: "package", Short: "Build and package configured targets", RunE: func(cmd *cobra.Command, args []string) error { return runPackage(cmd.Context(), false, "", allModules) }}
+	c := &cobra.Command{Use: "package", Short: "Build and package configured targets", RunE: func(cmd *cobra.Command, args []string) error {
+		log := commandLogger(cmd.ErrOrStderr())
+		return runPackage(cmd.Context(), false, "", allModules, log, cmd.OutOrStdout(), cmd.ErrOrStderr())
+	}}
 	c.Flags().BoolVar(&allModules, "all-modules", false, "package every main module in go.work")
 	return c
 }
-func runPackage(ctx context.Context, snapshot bool, override string, allModules bool) error {
-	log := commandLogger(os.Stdout, os.Stderr)
+func runPackage(ctx context.Context, snapshot bool, override string, allModules bool, log *logging.Logger, out, errOut io.Writer) error {
 	log.Section("Package")
+	start := time.Now()
 	cfg, root, e := load()
 	if e != nil {
 		return e
@@ -213,67 +278,135 @@ func runPackage(ctx context.Context, snapshot bool, override string, allModules 
 		}
 	}
 	git := vcs.Detect(root, override, snapshot)
-	log.Info("package", "starting package assembly", map[string]interface{}{"project": cfg.Project.Name, "version": git.Version, "profile": profileName})
-	if _, e = hooks.Run(ctx, root, cfg.Hooks.PrePackage, os.Stdout, os.Stderr); e != nil {
-		return e
-	}
 	targets := cfg.ResolveTargets()
 	if len(cfg.Build.GOOS) == 0 && len(cfg.Build.GOARCH) == 0 {
 		targets = []config.Target{{OS: mustOS(), Arch: mustArch()}}
+	}
+	startFields := map[string]interface{}{
+		"project": cfg.Project.Name,
+		"root":    root,
+		"version": git.Version,
+		"targets": len(targets),
+		"formats": len(cfg.Package.Formats.Default),
+	}
+	if profileName != "" {
+		startFields["profile"] = profileName
+	}
+	if allModules {
+		startFields["all_modules"] = true
+	}
+	log.Info("package", "starting", startFields)
+	stage := log.WithIndent(1)
+	detail := log.WithIndent(2)
+	if len(cfg.Hooks.PrePackage) > 0 {
+		stage.Info("package", "running pre-package hooks", nil)
+		if _, e = hooks.RunLogged(ctx, root, cfg.Hooks.PrePackage, out, errOut, detail); e != nil {
+			return e
+		}
 	}
 	if allModules {
 		modules, err := project.Modules(root)
 		if err != nil {
 			return err
 		}
-		built, err := buildWorkspace(ctx, cfg, modules, targets, git.Version, snapshot)
+		stage.Info("package", "building workspace modules", map[string]interface{}{"modules": len(modules)})
+		built, err := buildWorkspace(ctx, cfg, modules, targets, git.Version, snapshot, detail)
 		if err != nil {
 			return err
 		}
-		paths, err := packageWorkspace(root, cfg, modules, built, git.Version)
+		stage.Info("package", "packaging workspace artifacts", nil)
+		packaged, err := packageWorkspace(root, cfg, modules, built, git.Version, detail)
 		if err != nil {
-			log.Error("package", "workspace package failed", map[string]interface{}{"error": err.Error()})
 			return err
 		}
-		for _, path := range paths {
-			log.Info("success", "artifact packaged", map[string]interface{}{"file": path})
+		if len(cfg.Hooks.PostPackage) > 0 {
+			stage.Info("package", "running post-package hooks", nil)
+			if _, err = hooks.RunLogged(ctx, root, cfg.Hooks.PostPackage, out, errOut, detail); err != nil {
+				return err
+			}
 		}
-		_, err = hooks.Run(ctx, root, cfg.Hooks.PostPackage, os.Stdout, os.Stderr)
-		if err != nil {
-			log.Error("package", "post-package hook failed", map[string]interface{}{"error": err.Error()})
-			return err
-		}
-		log.Info("success", "workspace package completed", map[string]interface{}{"artifacts": len(paths)})
+		log.Info("package", "complete", map[string]interface{}{
+			"status":    "success",
+			"modules":   len(modules),
+			"artifacts": len(packaged),
+			"duration":  time.Since(start),
+		})
 		return nil
 	}
-	b := builder.Builder{Root: root, Config: cfg, Git: git, Verbose: verbose}
+	b := builder.Builder{Root: root, Config: cfg, Git: git, Verbose: verbose, Log: detail}
+	stage.Info("package", "building targets", map[string]interface{}{"targets": len(targets)})
+	namer := archivename.New(cfg.Package.NameTemplate)
+	modulePath := project.ModulePath(root)
+	if modulePath == "" {
+		modulePath = cfg.Project.Name
+	}
+	artifacts := 0
 	for _, t := range targets {
 		r, e := b.Build(ctx, t)
 		if e != nil {
 			return e
 		}
-		vars := packageVariables(cfg, cfg.Project.Name, git.Version, git.Commit, git.Branch, t)
-		files, cleanup, prepErr := packager.PrepareResources(root, cfg.Package, vars)
+		vars := packageVariables(cfg, cfg.Project.Name, activeProfileName(), git.Version, git.Commit, git.Branch, t)
+		files, cleanup, prepErr := packager.PrepareResources(root, cfg.Package, vars, detail)
 		if prepErr != nil {
 			return prepErr
 		}
-		for _, f := range cfg.Package.Formats {
-			name := fmt.Sprintf("%s_%s_%s.%s", cfg.Project.Name, git.Version, t.String(), f)
+		nameData := archivename.Data{
+			ProjectName: cfg.Project.Name,
+			Module:      cfg.Project.Name,
+			ModuleSlug:  cfg.Project.Name,
+			ModulePath:  modulePath,
+			Version:     git.Version,
+			Os:          t.OS,
+			OS:          t.OS,
+			Arch:        t.Arch,
+			Commit:      git.Commit,
+			Branch:      git.Branch,
+			GoVersion:   runtime.Version(),
+			BuildTime:   vars["build.time"],
+			Profile:     vars["profile.name"],
+			Vars:        vars,
+		}
+		defaultBase := fmt.Sprintf("%s_%s_%s", cfg.Project.Name, git.Version, t.String())
+		for _, f := range cfg.Package.FormatsForOS(t.OS) {
+			nameData.Format = f
+			name, nameErr := namer.Render(nameData, defaultBase)
+			if nameErr != nil {
+				cleanup()
+				return nameErr
+			}
 			dest := filepath.Join(root, cfg.Package.Output, name)
 			if e = packager.Create(files, r.Binary, dest, f); e != nil {
 				cleanup()
+				detail.Error("package", "archive failed", map[string]interface{}{
+					"target": t.String(),
+					"format": f,
+					"path":   dest,
+					"error":  e.Error(),
+				})
 				return e
 			}
-			log.Info("success", "artifact packaged", map[string]interface{}{"file": dest, "target": t.String(), "format": f})
+			artifacts++
+			detail.Info("package", "created archive", map[string]interface{}{
+				"target": t.String(),
+				"format": f,
+				"path":   dest,
+			})
 		}
 		cleanup()
 	}
-	_, e = hooks.Run(ctx, root, cfg.Hooks.PostPackage, os.Stdout, os.Stderr)
-	if e != nil {
-		log.Error("package", "package failed", map[string]interface{}{"error": e.Error()})
-		return e
+	if len(cfg.Hooks.PostPackage) > 0 {
+		stage.Info("package", "running post-package hooks", nil)
+		if _, e = hooks.RunLogged(ctx, root, cfg.Hooks.PostPackage, out, errOut, detail); e != nil {
+			return e
+		}
 	}
-	log.Info("success", "package completed", nil)
+	log.Info("package", "complete", map[string]interface{}{
+		"status":    "success",
+		"targets":   len(targets),
+		"artifacts": artifacts,
+		"duration":  time.Since(start),
+	})
 	return nil
 }
 func mustOS() string   { return runtime.GOOS }
@@ -295,10 +428,20 @@ func writeBuildReport(root, path string, results []lifecycle.TargetResult) error
 	return os.WriteFile(path, append(data, '\n'), 0644)
 }
 
-func packageVariables(cfg config.Config, projectName, version, commit, branch string, target config.Target) map[string]string {
+func activeProfileName() string {
+	if p := strings.TrimSpace(profileName); p != "" {
+		return p
+	}
+	return "default"
+}
+
+func packageVariables(cfg config.Config, projectName, profile, version, commit, branch string, target config.Target) map[string]string {
+	if strings.TrimSpace(profile) == "" {
+		profile = "default"
+	}
 	vars := map[string]string{
 		"project.name": projectName, "project.version": version,
-		"git.commit": commit, "git.branch": branch,
+		"git.commit": commit, "git.branch": branch, "profile.name": profile,
 		"build.goos": target.OS, "build.goarch": target.Arch, "module.name": projectName, "go.version": runtime.Version(),
 		"build.time": time.Now().UTC().Format(time.RFC3339),
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/nor236/gomvn/internal/config"
+	"github.com/nor236/gomvn/internal/logging"
 	"github.com/nor236/gomvn/internal/vcs"
 	"os"
 	"os/exec"
@@ -23,6 +24,7 @@ type Builder struct {
 	Config  config.Config
 	Git     vcs.Info
 	Verbose bool
+	Log     *logging.Logger
 }
 
 func (b Builder) Build(ctx context.Context, t config.Target) (Result, error) {
@@ -64,26 +66,62 @@ func (b Builder) Build(ctx context.Context, t config.Target) (Result, error) {
 		return Result{}, fpErr
 	}
 	if b.Config.Cache.Enabled && cacheHit(b.Root, out, fp) {
+		if b.Log != nil {
+			b.Log.Info("build", "target cached", map[string]interface{}{
+				"target": t.String(),
+				"output": out,
+			})
+		}
 		return Result{Target: t, Binary: out, Cached: true}, nil
+	}
+	if b.Log != nil {
+		b.Log.Info("build", "compiling target", map[string]interface{}{
+			"target": t.String(),
+			"output": out,
+		})
 	}
 	cmd := exec.CommandContext(ctx, "go", args...)
 	cmd.Dir = b.Root
 	cmd.Env = mergeEnv(os.Environ(), env)
 	start := time.Now()
-	if b.Verbose {
-		fmt.Printf("+ go %s\n", strings.Join(args, " "))
+	if b.Verbose && b.Log != nil {
+		b.Log.Info("build", "running command", map[string]interface{}{
+			"command": "go " + strings.Join(args, " "),
+		})
 	}
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
+		elapsed := time.Since(start)
+		if b.Log != nil {
+			b.Log.Error("build", "target failed", map[string]interface{}{
+				"target":   t.String(),
+				"duration": elapsed,
+				"error":    err.Error(),
+			})
+		}
 		return Result{}, fmt.Errorf("build %s: %w", t.String(), err)
 	}
 	if b.Config.Cache.Enabled {
 		if err := cacheStore(b.Root, out, fp); err != nil {
+			if b.Log != nil {
+				b.Log.Error("build", "cache store failed", map[string]interface{}{
+					"target": t.String(),
+					"error":  err.Error(),
+				})
+			}
 			return Result{}, err
 		}
 	}
-	return Result{Target: t, Binary: out, Duration: time.Since(start)}, nil
+	elapsed := time.Since(start)
+	if b.Log != nil {
+		b.Log.Info("build", "target built", map[string]interface{}{
+			"target":   t.String(),
+			"output":   out,
+			"duration": elapsed,
+		})
+	}
+	return Result{Target: t, Binary: out, Duration: elapsed}, nil
 }
 
 // mergeEnv replaces existing keys instead of appending duplicate environment entries.

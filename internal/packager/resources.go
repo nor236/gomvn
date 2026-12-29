@@ -1,6 +1,7 @@
 package packager
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -8,11 +9,13 @@ import (
 	"strings"
 
 	"github.com/nor236/gomvn/internal/config"
+	"github.com/nor236/gomvn/internal/logging"
 )
 
 // PrepareResources stages legacy include patterns and explicit resource mappings.
 // Returned files point to the staging directory and must be packaged before cleanup.
-func PrepareResources(root string, pkg config.Package, variables map[string]string) ([]File, func(), error) {
+// Missing resource sources fail unless pkg.MissingResource is "warn", in which case they are skipped with a warning.
+func PrepareResources(root string, pkg config.Package, variables map[string]string, log *logging.Logger) ([]File, func(), error) {
 	stage, err := os.MkdirTemp("", "gomvn-resources-*")
 	if err != nil {
 		return nil, func() {}, err
@@ -35,7 +38,7 @@ func PrepareResources(root string, pkg config.Package, variables map[string]stri
 		}
 	}
 	for i, rule := range pkg.Resources {
-		if err = applyResource(root, stage, rule, pkg, variables, &files); err != nil {
+		if err = applyResource(root, stage, i, rule, pkg, variables, &files, log); err != nil {
 			cleanup()
 			return nil, func() {}, fmt.Errorf("resource rule %d (%s): %w", i, rule.Source, err)
 		}
@@ -56,7 +59,7 @@ func PrepareResources(root string, pkg config.Package, variables map[string]stri
 	return files, cleanup, nil
 }
 
-func applyResource(root, stage string, rule config.Resource, pkg config.Package, vars map[string]string, files *[]File) error {
+func applyResource(root, stage string, ruleIndex int, rule config.Resource, pkg config.Package, vars map[string]string, files *[]File, log *logging.Logger) error {
 	if err := validateArchiveName(filepath.ToSlash(rule.Target)); err != nil {
 		return fmt.Errorf("invalid target: %w", err)
 	}
@@ -64,10 +67,31 @@ func applyResource(root, stage string, rule config.Resource, pkg config.Package,
 	if err != nil {
 		return err
 	}
-	source := filepath.Join(absRoot, filepath.Clean(rule.Source))
 	resolvedRoot, err := filepath.EvalSymlinks(absRoot)
 	if err != nil {
 		return err
+	}
+	source := filepath.Join(absRoot, filepath.Clean(rule.Source))
+	st, err := os.Lstat(source)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			if pkg.MissingResource != "warn" {
+				return fmt.Errorf("resource source does not exist: %s", rule.Source)
+			}
+			if log != nil {
+				log.Warn("package", "resource source missing; skipping", map[string]interface{}{
+					"rule":   ruleIndex,
+					"source": rule.Source,
+					"target": rule.Target,
+					"action": "skipped",
+				})
+			}
+			return nil
+		}
+		return err
+	}
+	if st.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("symlink source is not allowed: %s", rule.Source)
 	}
 	resolvedSource, err := filepath.EvalSymlinks(source)
 	if err != nil {
@@ -76,13 +100,6 @@ func applyResource(root, stage string, rule config.Resource, pkg config.Package,
 	relSource, err := filepath.Rel(resolvedRoot, resolvedSource)
 	if err != nil || relSource == ".." || strings.HasPrefix(relSource, ".."+string(filepath.Separator)) || filepath.IsAbs(relSource) {
 		return fmt.Errorf("resource source escapes project root: %s", rule.Source)
-	}
-	st, err := os.Lstat(source)
-	if err != nil {
-		return err
-	}
-	if st.Mode()&os.ModeSymlink != 0 {
-		return fmt.Errorf("symlink source is not allowed: %s", rule.Source)
 	}
 	if !st.IsDir() {
 		if (len(rule.Includes) > 0 && !matches(filepath.ToSlash(rule.Source), rule.Includes)) || matches(filepath.ToSlash(rule.Source), rule.Excludes) || matches(filepath.ToSlash(rule.Source), pkg.Exclude) {

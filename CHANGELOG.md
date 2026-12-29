@@ -49,6 +49,32 @@
 - Added temporary staging, duplicate destination detection, and traversal/symlink protections.
 - Preserved legacy `package.include` and `package.exclude` configuration.
 
+## V1.6 - Missing resource policy and colored logs
+
+- Added `package.missingResource` (`error` by default, or `warn` to log a warning and skip missing resource rules without failing packaging).
+- Pretty warning lines are now colored orange and error lines red across the whole line, including the final command failure log; colors remain disabled for JSON, non-TTY output, `--no-color` and `NO_COLOR`.
+
+## V1.6 - Build-time variables in name_template
+
+- Added built-in `${profile.name}` variable (and `.Profile` field / `.Vars["profile.name"]`) for the active `--profile` name, `default` when none is selected.
+- Added `profiles.<name>.package.name_template` to override the archive naming template per profile; empty string resets to default naming.
+- Added `docs/NAME_TEMPLATE.md` documenting all `name_template` fields, variables, functions and validation rules.
+- `package.name_template` now supports `${variable}` placeholders for all build-time variables, including `package.variables` and profile variables.
+- Added `.Vars` to the template data for `{{ index .Vars "key" }}` lookups; unresolved variables fail packaging.
+- `.BuildTime` now shares the same value as `${build.time}`.
+
+## V1.6 - Per-OS package formats
+
+- `package.formats` now accepts either a format list for all OSes or a per-GOOS mapping with an optional `default` entry.
+- Release manifest entries now record module/target/format from each packaged artifact instead of assuming a fixed format count.
+
+## V1.6 - Profile variables
+
+- Added `profiles.variables` for variables shared by all environments.
+- Added `profiles.<name>.variables` for profile-specific variable key/value pairs.
+- Variable precedence: `package.variables` < `profiles.variables` < `profiles.<name>.variables`.
+- Shared profile variables still apply when no `--profile` is selected.
+
 ## V1.6 - Structured lifecycle logs
 
 - Added readable, timestamped lifecycle logs for build, test, package and release.

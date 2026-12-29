@@ -19,7 +19,7 @@ func releaseCmd() *cobra.Command {
 	var snapshot, allModules bool
 	var version string
 	c := &cobra.Command{Use: "release", Short: "Run tests, build, package and generate release metadata", RunE: func(cmd *cobra.Command, args []string) error {
-		log := commandLogger(cmd.OutOrStdout(), cmd.ErrOrStderr())
+		log := commandLogger(cmd.ErrOrStderr())
 		log.Section("Release")
 		started := time.Now()
 		cfg, root, err := load()
@@ -37,45 +37,67 @@ func releaseCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		log.Info("release", "starting release pipeline", map[string]interface{}{"project": cfg.Project.Name, "version": git.Version, "profile": profileName, "modules": len(modules)})
+		startFields := map[string]interface{}{
+			"project":  cfg.Project.Name,
+			"root":     root,
+			"version":  git.Version,
+			"modules":  len(modules),
+			"snapshot": snapshot,
+		}
+		if profileName != "" {
+			startFields["profile"] = profileName
+		}
+		log.Info("release", "starting", startFields)
+		stage := log.WithIndent(1)
+		detail := log.WithIndent(2)
 		for _, module := range modules {
 			if err = project.Validate(module.Dir, cfg.Project.Main); err != nil {
 				return fmt.Errorf("validate module %s: %w", module.Path, err)
 			}
 		}
-		if _, err = hooks.Run(cmd.Context(), root, cfg.Hooks.PreRelease, cmd.OutOrStdout(), cmd.ErrOrStderr()); err != nil {
-			return err
-		}
-		if cfg.Test.Enabled {
-			log.Section("Tests")
-			if err = testWorkspace(cmd.Context(), modules, cfg, cmd.OutOrStdout(), cmd.ErrOrStderr()); err != nil {
-				log.Error("test", "release tests failed", map[string]interface{}{"error": err.Error()})
+		if len(cfg.Hooks.PreRelease) > 0 {
+			stage.Info("release", "running pre-release hooks", nil)
+			if _, err = hooks.RunLogged(cmd.Context(), root, cfg.Hooks.PreRelease, cmd.OutOrStdout(), cmd.ErrOrStderr(), detail); err != nil {
 				return err
 			}
-			log.Info("success", "tests completed", nil)
-		} else {
-			log.Warn("test", "tests are disabled; skipping", nil)
 		}
-		log.Section("Build")
+		if cfg.Test.Enabled {
+			stage.Info("release", "running tests", nil)
+			if err = testWorkspace(cmd.Context(), modules, cfg, cmd.OutOrStdout(), cmd.ErrOrStderr(), detail); err != nil {
+				return err
+			}
+		} else {
+			stage.Warn("release", "skipping tests", map[string]interface{}{"reason": "disabled"})
+		}
 		targets := cfg.ResolveTargets()
 		if len(cfg.Build.GOOS) == 0 && len(cfg.Build.GOARCH) == 0 {
 			targets = []config.Target{{OS: runtime.GOOS, Arch: runtime.GOARCH}}
 		}
-		if _, err = hooks.Run(cmd.Context(), root, cfg.Hooks.PreBuild, cmd.OutOrStdout(), cmd.ErrOrStderr()); err != nil {
-			return err
+		if len(cfg.Hooks.PreBuild) > 0 {
+			stage.Info("release", "running pre-build hooks", nil)
+			if _, err = hooks.RunLogged(cmd.Context(), root, cfg.Hooks.PreBuild, cmd.OutOrStdout(), cmd.ErrOrStderr(), detail); err != nil {
+				return err
+			}
 		}
-		built, err := buildWorkspace(cmd.Context(), cfg, modules, targets, git.Version, snapshot)
+		stage.Info("release", "building", map[string]interface{}{"targets": len(targets)})
+		built, err := buildWorkspace(cmd.Context(), cfg, modules, targets, git.Version, snapshot, detail)
 		if err != nil {
 			return err
 		}
-		if _, err = hooks.Run(cmd.Context(), root, cfg.Hooks.PostBuild, cmd.OutOrStdout(), cmd.ErrOrStderr()); err != nil {
-			return err
+		if len(cfg.Hooks.PostBuild) > 0 {
+			stage.Info("release", "running post-build hooks", nil)
+			if _, err = hooks.RunLogged(cmd.Context(), root, cfg.Hooks.PostBuild, cmd.OutOrStdout(), cmd.ErrOrStderr(), detail); err != nil {
+				return err
+			}
 		}
-		if _, err = hooks.Run(cmd.Context(), root, cfg.Hooks.PrePackage, cmd.OutOrStdout(), cmd.ErrOrStderr()); err != nil {
-			return err
+		if len(cfg.Hooks.PrePackage) > 0 {
+			stage.Info("release", "running pre-package hooks", nil)
+			if _, err = hooks.RunLogged(cmd.Context(), root, cfg.Hooks.PrePackage, cmd.OutOrStdout(), cmd.ErrOrStderr(), detail); err != nil {
+				return err
+			}
 		}
-		log.Section("Package")
-		paths, err := packageWorkspace(root, cfg, modules, built, git.Version)
+		stage.Info("release", "packaging", nil)
+		packaged, err := packageWorkspace(root, cfg, modules, built, git.Version, detail)
 		if err != nil {
 			return err
 		}
@@ -83,28 +105,46 @@ func releaseCmd() *cobra.Command {
 		if out, e := exec.CommandContext(cmd.Context(), "go", "version").Output(); e == nil {
 			m.GoVersion = string(out)
 		}
-		for i, path := range paths {
-			hash, e := release.Hash(path)
+		for _, item := range packaged {
+			hash, e := release.Hash(item.Path)
 			if e != nil {
 				return e
 			}
-			name := filepath.Base(path)
-			item := built[i/len(cfg.Package.Formats)]
-			m.Artifacts = append(m.Artifacts, release.Artifact{Name: name, Module: item.Module, OS: item.Target.OS, Arch: item.Target.Arch, Format: cfg.Package.Formats[i%len(cfg.Package.Formats)], SHA256: hash})
-			log.Info("release", "artifact prepared", map[string]interface{}{"file": path, "module": item.Module, "sha256": hash})
+			name := filepath.Base(item.Path)
+			m.Artifacts = append(m.Artifacts, release.Artifact{Name: name, Module: item.Module, OS: item.OS, Arch: item.Arch, Format: item.Format, SHA256: hash})
+			detail.Info("release", "artifact prepared", map[string]interface{}{
+				"file":   item.Path,
+				"module": item.Module,
+				"sha256": hash,
+			})
 		}
-		if _, err = hooks.Run(cmd.Context(), root, cfg.Hooks.PostPackage, cmd.OutOrStdout(), cmd.ErrOrStderr()); err != nil {
-			return err
-		}
-		if cfg.Release.Manifest {
-			if err = release.Write(root, cfg.Package.Output, m); err != nil {
+		if len(cfg.Hooks.PostPackage) > 0 {
+			stage.Info("release", "running post-package hooks", nil)
+			if _, err = hooks.RunLogged(cmd.Context(), root, cfg.Hooks.PostPackage, cmd.OutOrStdout(), cmd.ErrOrStderr(), detail); err != nil {
 				return err
 			}
 		}
-		if _, err = hooks.Run(cmd.Context(), root, cfg.Hooks.PostRelease, cmd.OutOrStdout(), cmd.ErrOrStderr()); err != nil {
-			return err
+		if cfg.Release.Manifest {
+			stage.Info("release", "writing manifest", nil)
+			if err = release.Write(root, cfg.Package.Output, m); err != nil {
+				return err
+			}
+			stage.Info("release", "manifest written", map[string]interface{}{
+				"path":      filepath.Join(root, cfg.Package.Output, "manifest.json"),
+				"artifacts": len(m.Artifacts),
+			})
 		}
-		log.Info("success", "release completed", map[string]interface{}{"artifacts": len(paths), "duration": time.Since(started).Round(time.Millisecond).String()})
+		if len(cfg.Hooks.PostRelease) > 0 {
+			stage.Info("release", "running post-release hooks", nil)
+			if _, err = hooks.RunLogged(cmd.Context(), root, cfg.Hooks.PostRelease, cmd.OutOrStdout(), cmd.ErrOrStderr(), detail); err != nil {
+				return err
+			}
+		}
+		log.Info("release", "complete", map[string]interface{}{
+			"status":    "success",
+			"artifacts": len(packaged),
+			"duration":  time.Since(started),
+		})
 		return nil
 	}}
 	c.Flags().BoolVar(&snapshot, "snapshot", false, "allow dirty tree and mark snapshot version")

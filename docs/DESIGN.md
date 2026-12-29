@@ -47,7 +47,7 @@ dist/
 
 ## Known MVP gaps
 
-Parallel build configuration is reserved but sequential execution is used in the first implementation. Recursive glob semantics, artifact signing, SBOM, remote publishing, richer environment profiles and multi-module workspaces are deferred.
+Parallel build configuration is reserved but sequential execution is used in the first implementation. Recursive glob semantics (`**` has limited matching), artifact signing, SBOM and remote publishing remain deferred. Profiles and multi-module workspaces are implemented in V1.4/V1.5/V1.6.
 
 ## V1.1 工程化增强
 
@@ -105,4 +105,12 @@ V1.4 extends the explicit `--all-modules` mode to package and release. Main modu
 
 Package assembly uses a staging pipeline: resolve resource rules -> include/exclude -> source/target mapping -> optional text filtering -> permission-preserving copy -> archive. Directory mappings preserve relative paths; file mappings support rename by setting a different target filename. Staging files are temporary and cleaned after archive creation. Symlink resources are skipped/rejected to prevent packaging content outside the project root. Duplicate archive destinations and traversal paths fail fast.
 
-Filtering uses configurable delimiters (default `${` and `}`), built-in project/Git/Go/target variables, and user-defined `package.variables`. Filtering is opt-in per resource or globally; it never edits source files.
+Filtering uses configurable delimiters (default `${` and `}`), built-in project/Git/Go/target/profile variables, and user-defined `package.variables` / `profiles.variables` / `profiles.<name>.variables`. Filtering is opt-in per resource or globally; it never edits source files.
+
+## V1.6 Profiles, formats and logging
+
+- Profiles support shared `profiles.variables`, per-profile `variables`, complete `build` / `test` overlays, and `package.name_template` overrides. Variable precedence is `package.variables` < `profiles.variables` < `profiles.<name>.variables`. The active profile name is exposed as the built-in `${profile.name}` variable (`.Profile`, `.Vars["profile.name"]`), defaulting to `default`.
+- `package.name_template` supports Go template fields, the full build-time variable map at `.Vars`, and `${variable}` placeholders for all built-in and configured variables. Template rendering is validated for file-name safety and uniqueness across modules/targets/formats.
+- `package.formats` accepts either a list for all OSes or a per-GOOS mapping with an optional `default` key; unlisted OSes fall back to `[tar.gz]`. Release manifests record each packaged artifact's module, OS, arch and format directly.
+- Missing `package.resources` sources are controlled by `package.missingResource`: `error` by default, or `warn` to emit a warning and skip the rule without blocking packaging.
+- Pretty logs color whole warning lines orange and whole error lines red, including the final command failure line. Color is terminal-only and disabled by `--no-color`, `NO_COLOR`, JSON output or non-TTY targets.

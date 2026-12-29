@@ -6,20 +6,25 @@ import (
 	"strings"
 )
 
-func DetectName(root string) string {
+func ModulePath(root string) string {
 	b, err := os.ReadFile(filepath.Join(root, "go.mod"))
 	if err == nil {
 		for _, line := range strings.Split(string(b), "\n") {
 			f := strings.Fields(line)
 			if len(f) == 2 && f[0] == "module" {
-				p := strings.TrimRight(f[1], "/")
-				i := strings.LastIndex(p, "/")
-				if i >= 0 {
-					return p[i+1:]
-				}
-				return p
+				return strings.TrimRight(f[1], "/")
 			}
 		}
+	}
+	return ""
+}
+func DetectName(root string) string {
+	if p := ModulePath(root); p != "" {
+		i := strings.LastIndex(p, "/")
+		if i >= 0 {
+			return p[i+1:]
+		}
+		return p
 	}
 	return filepath.Base(root)
 }

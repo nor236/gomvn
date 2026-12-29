@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/nor236/gomvn/internal/config"
+	"github.com/nor236/gomvn/internal/logging"
 )
 
 type Result struct {
@@ -24,6 +25,11 @@ type Result struct {
 // Run executes hooks sequentially. Commands are executed directly (without a
 // shell), so arguments are not interpolated and shell metacharacters are inert.
 func Run(ctx context.Context, root string, list []config.Hook, stdout, stderr interface{ Write([]byte) (int, error) }) ([]Result, error) {
+	return RunLogged(ctx, root, list, stdout, stderr, nil)
+}
+
+// RunLogged executes hooks sequentially and records structured lifecycle logs.
+func RunLogged(ctx context.Context, root string, list []config.Hook, stdout, stderr interface{ Write([]byte) (int, error) }, log *logging.Logger) ([]Result, error) {
 	results := make([]Result, 0, len(list))
 	for i, h := range list {
 		if strings.TrimSpace(h.Command) == "" {
@@ -68,6 +74,20 @@ func Run(ctx context.Context, root string, list []config.Hook, stdout, stderr in
 			hctx, cancel = context.WithTimeout(ctx, d)
 		}
 		start := time.Now()
+		name := h.Name
+		if name == "" {
+			name = fmt.Sprintf("hook-%d", i+1)
+		}
+		commandLine := h.Command
+		if len(h.Args) > 0 {
+			commandLine += " " + strings.Join(h.Args, " ")
+		}
+		if log != nil {
+			log.Info("hook", "running", map[string]interface{}{
+				"name":    name,
+				"command": commandLine,
+			})
+		}
 		cmd := exec.CommandContext(hctx, h.Command, h.Args...)
 		cmd.Dir = dir
 		cmd.Env = mergeEnv(os.Environ(), h.Env)
@@ -75,16 +95,25 @@ func Run(ctx context.Context, root string, list []config.Hook, stdout, stderr in
 		cmd.Stderr = stderr
 		err := cmd.Run()
 		cancel()
-		name := h.Name
-		if name == "" {
-			name = fmt.Sprintf("hook-%d", i+1)
-		}
 		r := Result{Name: name, Command: h.Command, Duration: time.Since(start), Status: "success"}
 		if err != nil {
 			r.Status = "failed"
 			r.Error = err.Error()
+			if log != nil {
+				log.Error("hook", "failed", map[string]interface{}{
+					"name":     name,
+					"duration": r.Duration,
+					"error":    err.Error(),
+				})
+			}
 			results = append(results, r)
 			return results, fmt.Errorf("hook %s failed: %w", name, err)
+		}
+		if log != nil {
+			log.Info("hook", "completed", map[string]interface{}{
+				"name":     name,
+				"duration": r.Duration,
+			})
 		}
 		results = append(results, r)
 	}

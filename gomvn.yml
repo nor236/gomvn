@@ -5,7 +5,7 @@ project:
   main: ./cmd/gomvn
 build:
   output: dist/bin
-  goos: [linux, windows]
+  goos: [linux, windows,]
   goarch: [amd64]
   cgo: 0
   parallel: 2
@@ -13,8 +13,25 @@ test:
   enabled: true
 package:
   output: dist
-  formats: [tar.gz, zip]
-  include: [configs/**, scripts/**, README.md]
+#  formats: [tar.gz, zip]
+  formats:
+    windows: [zip]
+    linux: [tar.gz]
+  missingResource: error  #warn
+  name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}_{{ .Profile}}"
+  resources:
+#    - source: configs
+#      target: etc/my-service
+#      includes: ["**/*.yaml", "**/*.yml"]
+#      excludes: ["local.*"]
+#      filtering: true
+    - source: README.md
+      target: README.md
+      filtering: false
+    - source: docs
+      target: docs
+      includes: ["**/*.md"]
+      filtering: false
 release:
   enabled: true
   version: auto
@@ -26,3 +43,6 @@ metadata:
   commit: Commit
   branch: Branch
   buildTime: BuildTime
+profiles:
+  dev:
+  test:

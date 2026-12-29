@@ -17,7 +17,25 @@ test:
   coverage: false
 package:
   output: dist
+  # formats can be a list for all OSes, or a mapping keyed by GOOS with an
+  # optional "default" entry for unlisted OSes (defaults to [tar.gz]).
   formats: [tar.gz, zip]
+  # Per-OS example:
+  # formats:
+  #   default: [tar.gz]
+  #   windows: [zip]
+  #   linux: [tar.gz, zip]
+  # Behavior when a package.resources source path does not exist:
+  # error (default): fail the build/package
+  # warn: log a warning and skip the rule, keep packaging
+  missingResource: error
+  # Optional archive base name template (Go text/template syntax).
+  # The format extension (.tar.gz/.zip) is appended automatically.
+  # Default: <project>_<version>_<goos>_<goarch> (or <moduleSlug>_... in workspace mode).
+  # name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+  # All build-time variables (built-in + package.variables/profiles) are also available.
+  # ${profile.name} is the active --profile name ("default" when none):
+  # name_template: "${project.name}_${project.version}_${build.goos}_${build.goarch}_${profile.name}"
   # Legacy root-relative includes remain supported.
   include: [README.md]
   exclude: ["*.log", "**/*.tmp"]
@@ -66,3 +84,44 @@ hooks:
   postPackage: []
   preRelease: []
   postRelease: []
+
+# Optional configuration profiles selected with --profile <name>.
+# Variables under profiles.variables apply to every run.
+# Variables under profiles.<name>.variables apply only when that profile is selected.
+# Precedence: package.variables < profiles.variables < profiles.<name>.variables.
+profiles:
+  variables:
+    app.title: my-service
+  dev:
+    variables:
+      deploy.profile: dev
+      service.port: "8080"
+    build:
+      output: dist/bin-dev
+      goos: [windows]
+      goarch: [amd64]
+      cgo: 0
+      parallel: 2
+    test:
+      enabled: true
+      race: true
+      coverage: false
+  prod:
+    variables:
+      deploy.profile: prod
+      service.port: "8080"
+    # Optional per-profile override; "" resets to the built-in default naming.
+    package:
+      name_template: "${project.name}_${project.version}_${build.goos}_${build.goarch}_${deploy.profile}"
+    build:
+      output: dist/bin
+      goos: [linux, windows]
+      goarch: [amd64, arm64]
+      cgo: 0
+      tags: []
+      ldflags: ["-s -w"]
+      parallel: 2
+    test:
+      enabled: false
+      race: false
+      coverage: false

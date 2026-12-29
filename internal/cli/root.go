@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"time"
 )
 
 var cfgFile string
@@ -21,12 +22,12 @@ var noColor bool
 
 func Execute() {
 	if err := NewRoot().Execute(); err != nil {
-		fmt.Fprintln(os.Stderr, "Error:", err)
+		logging.New(os.Stderr, os.Stderr, logLevel, logFormat, colorEnabled(os.Stderr)).Error("gomvn", "failed", map[string]interface{}{"error": err.Error()})
 		os.Exit(1)
 	}
 }
 func NewRoot() *cobra.Command {
-	r := &cobra.Command{Use: "gomvn", Short: "Lightweight Go build and release tool", SilenceUsage: true}
+	r := &cobra.Command{Use: "gomvn", Short: "Lightweight Go build and release tool", SilenceUsage: true, SilenceErrors: true}
 	r.PersistentFlags().StringVarP(&cfgFile, "config", "c", "gomvn.yml", "configuration file")
 	r.PersistentFlags().BoolVarP(&verbose, "verbose", "v", false, "verbose output")
 	r.PersistentFlags().StringVar(&profileName, "profile", "", "configuration profile (dev/test/prod)")
@@ -65,12 +66,61 @@ func load() (config.Config, string, error) {
 }
 func initCmd() *cobra.Command {
 	return &cobra.Command{Use: "init", Short: "Create a starter gomvn.yml", RunE: func(cmd *cobra.Command, args []string) error {
+		log := commandLogger(cmd.ErrOrStderr())
+		log.Section("Init")
+		start := time.Now()
+		name := filepath.Base(mustWD())
+		log.Info("init", "starting", map[string]interface{}{"project": name})
 		if _, e := os.Stat("gomvn.yml"); e == nil {
 			return fmt.Errorf("gomvn.yml already exists")
 		}
-		name := filepath.Base(mustWD())
-		content := fmt.Sprintf("version: 1\nproject:\n  name: %s\n  type: binary\n  main: ./cmd/server\nbuild:\n  output: dist/bin\n  cgo: 0\n  parallel: 2\ntest:\n  enabled: true\npackage:\n  output: dist\n  formats: [tar.gz, zip]\n  include: [configs/**, scripts/**, README.md]\nrelease:\n  enabled: true\n  version: auto\n  checksum: sha256\n  manifest: true\nmetadata:\n  package: main\n  version: Version\n  commit: Commit\n  branch: Branch\n  buildTime: BuildTime\n", name)
-		return os.WriteFile("gomvn.yml", []byte(content), 0644)
+		content := fmt.Sprintf(`version: 1
+project:
+  name: %s
+  type: binary
+  main: ./cmd/server
+build:
+  output: dist/bin
+  goos: [linux, windows, darwin]
+  goarch: [amd64, arm64]
+  cgo: 0
+  parallel: 2
+test:
+  enabled: true
+package:
+  output: dist
+  formats:
+	windows: [zip]
+	linux: [tar.gz, zip]
+  name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
+  resources:
+    - source: configs
+      target: etc/server
+      includes: ["**/*.yaml", "**/*.yml"]
+      excludes: ["local.*"]
+      filtering: true
+    - source: scripts/start.sh
+      target: bin/server-start
+      filtering: false
+    - source: LICENSE
+      target: LEGAL.txt
+release:
+  enabled: true
+  version: auto
+  checksum: sha256
+  manifest: true
+metadata:
+  package: main
+  version: Version
+  commit: Commit
+  branch: Branch
+  buildTime: BuildTime
+`, name)
+		if e := os.WriteFile("gomvn.yml", []byte(content), 0644); e != nil {
+			return e
+		}
+		log.Info("init", "complete", map[string]interface{}{"status": "success", "path": "gomvn.yml", "duration": time.Since(start)})
+		return nil
 	}}
 }
 func mustWD() string { s, _ := os.Getwd(); return s }
@@ -85,29 +135,51 @@ func validate(c config.Config, root string) error {
 }
 func validateCmd() *cobra.Command {
 	return &cobra.Command{Use: "validate", Short: "Validate project and configuration", RunE: func(cmd *cobra.Command, args []string) error {
+		log := commandLogger(cmd.ErrOrStderr())
+		log.Section("Validate")
+		start := time.Now()
 		c, root, e := load()
 		if e != nil {
 			return e
 		}
+		log.Info("validate", "starting", map[string]interface{}{"project": c.Project.Name, "root": root})
 		if e = validate(c, root); e != nil {
 			return e
 		}
-		fmt.Printf("Project %s: configuration OK\n", c.Project.Name)
+		log.Info("validate", "complete", map[string]interface{}{
+			"status":   "success",
+			"project":  c.Project.Name,
+			"main":     c.Project.Main,
+			"duration": time.Since(start),
+		})
 		return nil
 	}}
 }
 func infoCmd() *cobra.Command {
 	return &cobra.Command{Use: "info", Short: "Show project and Go environment", RunE: func(cmd *cobra.Command, args []string) error {
+		log := commandLogger(cmd.ErrOrStderr())
+		log.Section("Info")
+		start := time.Now()
 		c, root, e := load()
 		if e != nil {
 			return e
 		}
-		fmt.Printf("Project: %s\nRoot: %s\nMain: %s\n", c.Project.Name, root, c.Project.Main)
+		log.Info("info", "starting", map[string]interface{}{"root": root})
+		log.Info("info", "complete", map[string]interface{}{
+			"status":   "success",
+			"project":  c.Project.Name,
+			"root":     root,
+			"main":     c.Project.Main,
+			"duration": time.Since(start),
+		})
 		return nil
 	}}
 }
 func cleanCmd() *cobra.Command {
 	return &cobra.Command{Use: "clean", Short: "Remove build output", RunE: func(cmd *cobra.Command, args []string) error {
+		log := commandLogger(cmd.ErrOrStderr())
+		log.Section("Clean")
+		start := time.Now()
 		c, root, e := load()
 		if e != nil {
 			return e
@@ -120,16 +192,27 @@ func cleanCmd() *cobra.Command {
 		if rel == "." || rel == ".." || filepath.IsAbs(rel) || len(rel) >= 3 && rel[:3] == ".."+string(filepath.Separator) {
 			return fmt.Errorf("refusing to clean unsafe output path %q", target)
 		}
-		return os.RemoveAll(target)
+		log.Info("clean", "starting", map[string]interface{}{"target": target})
+		if e = os.RemoveAll(target); e != nil {
+			return e
+		}
+		log.Info("clean", "complete", map[string]interface{}{"status": "success", "target": target, "duration": time.Since(start)})
+		return nil
 	}}
 }
 
-func commandLogger(cmdOut, cmdErr io.Writer) *logging.Logger {
-	color := false
-	if !noColor {
-		if info, err := os.Stdout.Stat(); err == nil && info.Mode()&os.ModeCharDevice != 0 {
-			color = true
-		}
+func commandLogger(cmdErr io.Writer) *logging.Logger {
+	return logging.New(cmdErr, cmdErr, logLevel, logFormat, colorEnabled(cmdErr))
+}
+
+func colorEnabled(w io.Writer) bool {
+	if noColor {
+		return false
 	}
-	return logging.New(cmdOut, cmdErr, logLevel, logFormat, color)
+	f, ok := w.(*os.File)
+	if !ok || f == nil {
+		return false
+	}
+	info, err := f.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
 }

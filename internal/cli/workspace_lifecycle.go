@@ -8,10 +8,14 @@ import (
 	"io"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"time"
 
+	"github.com/nor236/gomvn/internal/archivename"
 	"github.com/nor236/gomvn/internal/builder"
 	"github.com/nor236/gomvn/internal/config"
+	"github.com/nor236/gomvn/internal/logging"
 	"github.com/nor236/gomvn/internal/packager"
 	"github.com/nor236/gomvn/internal/project"
 	"github.com/nor236/gomvn/internal/vcs"
@@ -28,6 +32,16 @@ func workspaceModules(root string, allModules bool) ([]project.Module, error) {
 		return []project.Module{{Path: "", Dir: root, Main: true}}, nil
 	}
 	return project.Modules(root)
+}
+
+func moduleLabel(m project.Module) string {
+	if m.Path != "" {
+		return m.Path
+	}
+	if name := filepath.Base(m.Dir); name != "" && name != "." {
+		return name
+	}
+	return m.Dir
 }
 
 func moduleSlug(m project.Module) string {
@@ -48,7 +62,7 @@ func moduleSlug(m project.Module) string {
 	return name + "-" + hex.EncodeToString(sum[:3])
 }
 
-func buildWorkspace(ctx context.Context, cfg config.Config, modules []project.Module, targets []config.Target, version string, snapshot bool) ([]workspaceArtifact, error) {
+func buildWorkspace(ctx context.Context, cfg config.Config, modules []project.Module, targets []config.Target, version string, snapshot bool, log *logging.Logger) ([]workspaceArtifact, error) {
 	var artifacts []workspaceArtifact
 	for _, module := range modules {
 		moduleType, typeErr := project.DetectType(module.Dir, cfg.Project.Main)
@@ -56,6 +70,9 @@ func buildWorkspace(ctx context.Context, cfg config.Config, modules []project.Mo
 			return nil, typeErr
 		}
 		if moduleType == "library" {
+			if log != nil {
+				log.Info("build", "skipping library module", map[string]interface{}{"module": moduleLabel(module)})
+			}
 			continue
 		}
 		moduleCfg := cfg
@@ -64,7 +81,17 @@ func buildWorkspace(ctx context.Context, cfg config.Config, modules []project.Mo
 			moduleCfg.Project.Main = "."
 		}
 		git := vcs.Detect(module.Dir, version, snapshot)
-		b := builder.Builder{Root: module.Dir, Config: moduleCfg, Git: git, Verbose: verbose}
+		targetLog := log
+		if module.Path != "" {
+			if log != nil {
+				log.Info("build", "building module", map[string]interface{}{
+					"module":  module.Path,
+					"targets": len(targets),
+				})
+			}
+			targetLog = log.WithIndent(1)
+		}
+		b := builder.Builder{Root: module.Dir, Config: moduleCfg, Git: git, Verbose: verbose, Log: targetLog}
 		for _, target := range targets {
 			r, err := b.Build(ctx, target)
 			if err != nil {
@@ -76,7 +103,7 @@ func buildWorkspace(ctx context.Context, cfg config.Config, modules []project.Mo
 	return artifacts, nil
 }
 
-func testWorkspace(ctx context.Context, modules []project.Module, cfg config.Config, out, errOut io.Writer) error {
+func testWorkspace(ctx context.Context, modules []project.Module, cfg config.Config, out, errOut io.Writer, log *logging.Logger) error {
 	args := []string{"test", "./..."}
 	if cfg.Test.Race {
 		args = append(args, "-race")
@@ -85,40 +112,117 @@ func testWorkspace(ctx context.Context, modules []project.Module, cfg config.Con
 		args = append(args, "-coverprofile=coverage.out")
 	}
 	for _, module := range modules {
-		fmt.Fprintf(out, "Testing module %s\n", module.Path)
+		if log != nil {
+			log.Info("test", "testing module", map[string]interface{}{
+				"module": moduleLabel(module),
+				"dir":    module.Dir,
+			})
+		}
+		start := time.Now()
 		cmd := exec.CommandContext(ctx, "go", args...)
 		cmd.Dir, cmd.Stdout, cmd.Stderr = module.Dir, out, errOut
 		if err := cmd.Run(); err != nil {
+			if log != nil {
+				log.Error("test", "tests failed", map[string]interface{}{
+					"module":   moduleLabel(module),
+					"duration": time.Since(start),
+					"error":    err.Error(),
+				})
+			}
 			return fmt.Errorf("test module %s: %w", module.Path, err)
+		}
+		if log != nil {
+			log.Info("test", "tests passed", map[string]interface{}{
+				"module":   moduleLabel(module),
+				"duration": time.Since(start),
+			})
 		}
 	}
 	return nil
 }
 
-func packageWorkspace(root string, cfg config.Config, modules []project.Module, built []workspaceArtifact, version string) ([]string, error) {
-	var paths []string
+type packagedArtifact struct {
+	Path   string
+	Module string
+	OS     string
+	Arch   string
+	Format string
+}
+
+func packageWorkspace(root string, cfg config.Config, modules []project.Module, built []workspaceArtifact, version string, log *logging.Logger) ([]packagedArtifact, error) {
+	var artifacts []packagedArtifact
 	moduleBySlug := make(map[string]project.Module, len(modules))
 	for _, m := range modules {
 		moduleBySlug[moduleSlug(m)] = m
 	}
+	namer := archivename.New(cfg.Package.NameTemplate)
 	for _, item := range built {
 		m := moduleBySlug[item.Module]
 		moduleGit := vcs.Detect(m.Dir, version, false)
-		vars := packageVariables(cfg, item.Module, version, moduleGit.Commit, moduleGit.Branch, item.Target)
-		files, cleanup, err := packager.PrepareResources(m.Dir, cfg.Package, vars)
+		vars := packageVariables(cfg, item.Module, activeProfileName(), version, moduleGit.Commit, moduleGit.Branch, item.Target)
+		files, cleanup, err := packager.PrepareResources(m.Dir, cfg.Package, vars, log)
 		if err != nil {
 			return nil, fmt.Errorf("prepare resources for module %s: %w", m.Path, err)
 		}
-		for _, format := range cfg.Package.Formats {
-			filename := item.Module + "_" + version + "_" + item.Target.String() + "." + format
+		modulePath := m.Path
+		if modulePath == "" {
+			modulePath = project.ModulePath(m.Dir)
+		}
+		nameData := archivename.Data{
+			ProjectName: cfg.Project.Name,
+			Module:      item.Module,
+			ModuleSlug:  item.Module,
+			ModulePath:  modulePath,
+			Version:     version,
+			Os:          item.Target.OS,
+			OS:          item.Target.OS,
+			Arch:        item.Target.Arch,
+			Commit:      moduleGit.Commit,
+			Branch:      moduleGit.Branch,
+			GoVersion:   runtime.Version(),
+			BuildTime:   vars["build.time"],
+			Profile:     vars["profile.name"],
+			Vars:        vars,
+		}
+		defaultBase := item.Module + "_" + version + "_" + item.Target.String()
+		for _, format := range cfg.Package.FormatsForOS(item.Target.OS) {
+			nameData.Format = format
+			filename, nameErr := namer.Render(nameData, defaultBase)
+			if nameErr != nil {
+				cleanup()
+				return nil, nameErr
+			}
 			dest := filepath.Join(root, cfg.Package.Output, filename)
 			if err := packager.Create(files, item.Binary, dest, format); err != nil {
 				cleanup()
+				if log != nil {
+					log.Error("package", "archive failed", map[string]interface{}{
+						"module": item.Module,
+						"target": item.Target.String(),
+						"format": format,
+						"path":   dest,
+						"error":  err.Error(),
+					})
+				}
 				return nil, err
 			}
-			paths = append(paths, dest)
+			artifacts = append(artifacts, packagedArtifact{
+				Path:   dest,
+				Module: item.Module,
+				OS:     item.Target.OS,
+				Arch:   item.Target.Arch,
+				Format: format,
+			})
+			if log != nil {
+				log.Info("package", "created archive", map[string]interface{}{
+					"module": item.Module,
+					"target": item.Target.String(),
+					"format": format,
+					"path":   dest,
+				})
+			}
 		}
 		cleanup()
 	}
-	return paths, nil
+	return artifacts, nil
 }

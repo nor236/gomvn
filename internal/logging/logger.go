@@ -1,3 +1,4 @@
+// Package logging provides structured, GoReleaser-style build logs.
 package logging
 
 import (
@@ -6,9 +7,14 @@ import (
 	"io"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
+
+// timestampLayout keeps the calendar date in front of every log line.
+const timestampLayout = "20060102.15:04:05"
 
 type Level int
 
@@ -25,6 +31,8 @@ type Logger struct {
 	level  Level
 	format string
 	color  bool
+	indent int
+	mu     *sync.Mutex
 }
 
 type Event struct {
@@ -51,8 +59,23 @@ func New(out, errOut io.Writer, levelName, format string, color bool) *Logger {
 	if os.Getenv("NO_COLOR") != "" {
 		color = false
 	}
-	return &Logger{out: out, err: errOut, level: level, format: format, color: color}
+	return &Logger{out: out, err: errOut, level: level, format: format, color: color, mu: &sync.Mutex{}}
 }
+
+// WithIndent returns a logger that adds indent levels to pretty output.
+// The returned logger shares configuration and locking with the receiver.
+func (l *Logger) WithIndent(indent int) *Logger {
+	if l == nil {
+		return nil
+	}
+	c := *l
+	c.indent = l.indent + indent
+	if c.indent < 0 {
+		c.indent = 0
+	}
+	return &c
+}
+
 func (l *Logger) Debug(event, message string, fields map[string]interface{}) {
 	l.write(Debug, event, message, fields)
 }
@@ -65,54 +88,133 @@ func (l *Logger) Warn(event, message string, fields map[string]interface{}) {
 func (l *Logger) Error(event, message string, fields map[string]interface{}) {
 	l.write(Error, event, message, fields)
 }
+
+// Section prints a top-level stage heading without a leading blank line.
 func (l *Logger) Section(name string) { l.write(Info, "section", name, nil) }
+
 func (l *Logger) write(level Level, event, message string, fields map[string]interface{}) {
-	if level < l.level {
+	if l == nil || level < l.level {
 		return
 	}
-	label := []string{"DEBUG", "INFO ", "WARN ", "ERROR"}[level]
-	when := time.Now().Format("15:04:05")
+	now := time.Now()
 	w := l.out
 	if level == Error {
 		w = l.err
 	}
+	if w == nil {
+		w = os.Stderr
+	}
 	if l.format == "json" {
-		name := strings.ToLower(strings.TrimSpace(label))
-		b, _ := json.Marshal(Event{Time: time.Now().Format(time.RFC3339Nano), Level: name, Event: event, Message: message, Fields: fields})
+		name := strings.ToLower(strings.TrimSpace(levelLabel(level)))
+		b, _ := json.Marshal(Event{Time: now.Format(time.RFC3339Nano), Level: name, Event: event, Message: message, Fields: fields})
+		l.mu.Lock()
 		fmt.Fprintln(w, string(b))
+		l.mu.Unlock()
 		return
 	}
-	icon := map[Level]string{Debug: "·", Info: "•", Warn: "!", Error: "✗"}[level]
+
+	icon := "•"
+	colorCode := "36"
+	lineColor := ""
+	switch level {
+	case Debug:
+		icon, colorCode = "•", "90"
+	case Warn:
+		colorCode = "38;5;208" // orange
+		lineColor = colorCode
+	case Error:
+		icon, colorCode = "⨯", "31"
+		lineColor = colorCode
+	}
 	if event == "success" {
-		icon = "✓"
+		icon, colorCode = "✓", "32"
 	}
 	if event == "section" {
-		icon = "▸"
+		colorCode = "35"
 	}
-	if l.color {
-		code := map[Level]string{Debug: "90", Info: "36", Warn: "33", Error: "31"}[level]
-		if event == "success" {
-			code = "32"
-		}
-		if event == "section" {
-			code = "35"
-		}
-		icon = "\x1b[" + code + "m" + icon + "\x1b[0m"
+	if l.color && lineColor == "" {
+		icon = "\x1b[" + colorCode + "m" + icon + "\x1b[0m"
 	}
+
+	var b strings.Builder
+	b.WriteString(now.Format(timestampLayout))
+	b.WriteByte(' ')
+	b.WriteString(strings.Repeat(" ", 2+l.indent*2))
+	b.WriteString(icon)
 	if event == "section" {
-		fmt.Fprintf(w, "\n%s %s\n", icon, strings.ToUpper(message))
-		return
-	}
-	fmt.Fprintf(w, "%s %s %-6s %-10s %s", when, icon, label, event, message)
-	if len(fields) > 0 {
-		keys := make([]string, 0, len(fields))
-		for k := range fields {
-			keys = append(keys, k)
+		b.WriteByte(' ')
+		b.WriteString(message)
+	} else {
+		// GoReleaser style: bullet, optional scope (event), then the message.
+		if event != "" && event != "success" {
+			b.WriteByte(' ')
+			b.WriteString(event)
 		}
-		sort.Strings(keys)
-		for _, k := range keys {
-			fmt.Fprintf(w, "  %s=%v", k, fields[k])
+		if message != "" {
+			b.WriteByte(' ')
+			b.WriteString(message)
+		}
+		for _, key := range fieldKeys(fields) {
+			b.WriteByte(' ')
+			b.WriteString(key)
+			b.WriteByte('=')
+			b.WriteString(formatValue(fields[key]))
 		}
 	}
-	fmt.Fprintln(w)
+	line := b.String()
+	if l.color && lineColor != "" {
+		// Color the entire warning/error line, resetting before the newline.
+		line = "\x1b[" + lineColor + "m" + line + "\x1b[0m"
+	}
+	line += "\n"
+
+	l.mu.Lock()
+	fmt.Fprint(w, line)
+	l.mu.Unlock()
+}
+
+func levelLabel(level Level) string {
+	return [...]string{"DEBUG", "INFO ", "WARN ", "ERROR"}[level]
+}
+
+// fieldKeys sorts field names alphabetically, keeping error last.
+func fieldKeys(fields map[string]interface{}) []string {
+	if len(fields) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(fields))
+	for k, v := range fields {
+		if v == nil {
+			continue
+		}
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if keys[i] == "error" {
+			return false
+		}
+		if keys[j] == "error" {
+			return true
+		}
+		return keys[i] < keys[j]
+	})
+	return keys
+}
+
+func formatValue(value interface{}) string {
+	switch v := value.(type) {
+	case nil:
+		return ""
+	case error:
+		return formatValue(v.Error())
+	case string:
+		if v == "" || strings.ContainsAny(v, " \t\r\n\"=") {
+			return strconv.Quote(v)
+		}
+		return v
+	case time.Duration:
+		return v.Round(time.Millisecond).String()
+	default:
+		return fmt.Sprint(v)
+	}
 }

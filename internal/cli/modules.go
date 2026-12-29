@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"time"
 
 	"github.com/nor236/gomvn/internal/project"
 	"github.com/spf13/cobra"
@@ -15,17 +16,28 @@ import (
 
 func modulesCmd() *cobra.Command {
 	return &cobra.Command{Use: "modules", Short: "List Go workspace modules", RunE: func(cmd *cobra.Command, args []string) error {
+		log := commandLogger(cmd.ErrOrStderr())
+		log.Section("Modules")
+		start := time.Now()
 		_, root, err := load()
 		if err != nil {
 			return err
 		}
+		log.Info("modules", "starting", map[string]interface{}{"root": root})
 		items, err := project.Modules(root)
 		if err != nil {
 			return err
 		}
+		stage := log.WithIndent(1)
 		for _, m := range items {
+			stage.Info("modules", "found", map[string]interface{}{"module": m.Path, "dir": m.Dir})
 			fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\n", m.Path, m.Dir)
 		}
+		log.Info("modules", "complete", map[string]interface{}{
+			"status":   "success",
+			"modules":  len(items),
+			"duration": time.Since(start),
+		})
 		return nil
 	}}
 }
@@ -33,10 +45,14 @@ func modulesCmd() *cobra.Command {
 func depsCmd() *cobra.Command {
 	var output string
 	return &cobra.Command{Use: "deps", Short: "Report module dependencies and versions", RunE: func(cmd *cobra.Command, args []string) error {
+		log := commandLogger(cmd.ErrOrStderr())
+		log.Section("Deps")
+		start := time.Now()
 		_, root, err := load()
 		if err != nil {
 			return err
 		}
+		log.Info("deps", "starting", map[string]interface{}{"root": root})
 		x := exec.CommandContext(cmd.Context(), "go", "list", "-m", "-json", "all")
 		x.Dir = root
 		data, err := x.Output()
@@ -71,16 +87,29 @@ func depsCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
+		destination := "stdout"
 		if output == "" {
-			_, err = cmd.OutOrStdout().Write(append(result, '\n'))
-			return err
+			if _, err = cmd.OutOrStdout().Write(append(result, '\n')); err != nil {
+				return err
+			}
+		} else {
+			if !filepath.IsAbs(output) {
+				output = filepath.Join(root, output)
+			}
+			if err = os.MkdirAll(filepath.Dir(output), 0755); err != nil {
+				return err
+			}
+			if err = os.WriteFile(output, append(result, '\n'), 0644); err != nil {
+				return err
+			}
+			destination = output
 		}
-		if !filepath.IsAbs(output) {
-			output = filepath.Join(root, output)
-		}
-		if err = os.MkdirAll(filepath.Dir(output), 0755); err != nil {
-			return err
-		}
-		return os.WriteFile(output, append(result, '\n'), 0644)
+		log.Info("deps", "complete", map[string]interface{}{
+			"status":       "success",
+			"dependencies": len(all),
+			"output":       destination,
+			"duration":     time.Since(start),
+		})
+		return nil
 	}}
 }

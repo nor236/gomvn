@@ -7,10 +7,49 @@ A lightweight, configuration-driven Go build and release CLI.
 - Go 1.22+
 - Git (optional; required for Git-derived version metadata)
 
-## Install from source
+## Installation
+
+### Install with `go install`
+
+`gomvn` is a CLI whose entry point is `cmd/gomvn`, so the `/cmd/gomvn` subpackage path must be included:
 
 ```bash
 go install github.com/nor236/gomvn/cmd/gomvn@latest
+```
+
+Install a specific version or commit:
+
+```bash
+go install github.com/nor236/gomvn/cmd/gomvn@v1.2.3
+go install github.com/nor236/gomvn/cmd/gomvn@<commit-hash>
+```
+
+The binary is installed to `GOBIN` if set, otherwise to `$(go env GOPATH)/bin`:
+
+```bash
+go env GOPATH GOBIN
+```
+
+Make sure that directory is on your `PATH`, then verify the installation:
+
+```bash
+gomvn --help
+```
+
+On Windows the default binary path is `C:\Users\<user>\go\bin\gomvn.exe`.
+
+### Install from local source
+
+From the project root:
+
+```bash
+go install ./cmd/gomvn
+```
+
+Or build a binary explicitly:
+
+```bash
+go build -o gomvn.exe ./cmd/gomvn
 ```
 
 For local development:
@@ -21,6 +60,10 @@ go run ./cmd/gomvn init
 go run ./cmd/gomvn validate
 go run ./cmd/gomvn build
 ```
+
+### Use as a Go library
+
+`go install` only works for `main` packages. To add `gomvn` as a module dependency, use `go get github.com/nor236/gomvn`; note that most implementation packages live under `internal/` and cannot be imported by external modules.
 
 ## Commands
 
@@ -40,7 +83,9 @@ gomvn clean
 
 ## Configuration
 
-See `gomvn.example.yml`. Copy it to `gomvn.yml` and adjust `project.main` and `metadata.package`/variable names to match your project.
+See `gomvn.example.yml`. Copy it to `gomvn.yml` and adjust `project.main` and `metadata.package`/variable names to match your project. See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for the complete configuration reference, [docs/VARIABLES.md](docs/VARIABLES.md) for build-time variables, and [docs/NAME_TEMPLATE.md](docs/NAME_TEMPLATE.md) for `name_template` variables and rules.
+
+`package.name_template` supports Go template fields (`{{ .ProjectName }}`, `.Profile`), the full build-time variable table via `.Vars` (`{{ index .Vars "project.name" }}`), and `${variable}` placeholders for all built-in and configured variables (`${project.name}_${project.version}_${build.goos}_${build.goarch}_${profile.name}`). `${profile.name}` is the active `--profile` name, or `default` when none is selected.
 
 ## Version injection
 
@@ -184,6 +229,44 @@ Workspace modules are classified by the entry package name. `package main` modul
 
 Profiles currently overlay the complete `build` and `test` sections. Define all desired values within each profile rather than expecting field-by-field deep merge.
 
+A profile can also override the archive naming template via `profiles.<name>.package.name_template` (an empty string resets to the built-in default naming):
+
+```yaml
+profiles:
+  prod:
+    package:
+      name_template: "${project.name}_${project.version}_${build.goos}_${build.goarch}"
+```
+
+Profiles can also define filtering variables. `profiles.variables` applies to every run (shared across all environments), while `profiles.<name>.variables` is merged only when that profile is selected. Precedence: `package.variables` < `profiles.variables` < `profiles.<name>.variables`:
+
+```yaml
+profiles:
+  variables:
+    app.title: my-service
+  dev:
+    variables:
+      deploy.profile: dev
+      service.port: "8080"
+    build:
+      output: dist/bin-dev
+      goos: [windows]
+      goarch: [amd64]
+      cgo: 0
+      parallel: 2
+  prod:
+    variables:
+      deploy.profile: prod
+      service.port: "8080"
+    build:
+      output: dist/bin
+      goos: [linux, windows]
+      goarch: [amd64, arm64]
+      cgo: 0
+      ldflags: ["-s -w"]
+      parallel: 2
+```
+
 
 ## V1.6 Resource Mapping and Filtering
 
@@ -211,6 +294,23 @@ package:
     service.port: "8080"
 ```
 
+By default, a `package.resources` rule whose `source` does not exist fails the build/package. Set `package.missingResource: warn` to log a warning and skip the missing rule instead:
+
+```yaml
+package:
+  missingResource: error   # error (default) | warn
+```
+
+`package.formats` accepts either a list for all OSes or a mapping keyed by GOOS. The optional `default` key applies to OSes not listed and defaults to `[tar.gz]`:
+
+```yaml
+package:
+  formats:
+    default: [tar.gz]
+    windows: [zip]
+    linux: [tar.gz, zip]
+```
+
 Filtering replaces `${key}` placeholders only for selected text resources. Built-ins include `project.name`, `project.version`, `module.name`, `git.commit`, `git.branch`, `build.goos`, `build.goarch`, `build.time`, and `go.version`; values under `package.variables` provide custom variables and override built-ins. If `failOnMissing` is true, an unresolved placeholder fails packaging. Filtering happens in a temporary staging directory; source files are never modified. Binary resources are not filtered unless explicitly selected with `filtering: true`.
 
 ## Structured build logs
@@ -236,5 +336,7 @@ Global options:
 - `--log-level`: `debug`, `info`, `warn`, `error` (default `info`).
 - `--log-format`: `pretty` or `json` (default `pretty`).
 - `--no-color`: disable ANSI colors. `NO_COLOR` is also respected.
+
+In pretty mode, warning lines are colored orange (`\x1b[38;5;208m`) and error lines red (`\x1b[31m`) across the entire line, including the final `gomvn failed` line. Other levels color only the icon. Colors are only emitted for terminal output and are disabled by `--no-color`, `NO_COLOR`, non-TTY output or JSON format.
 
 Each event includes a timestamp, level, event type, message and optional key/value fields such as module, target, output, duration and cache status. Compiler output is passed through unchanged so Go diagnostics retain their original formatting.
