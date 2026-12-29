@@ -1,4 +1,4 @@
-# GoBuild
+# gomvn
 
 A lightweight, configuration-driven Go build and release CLI.
 
@@ -10,37 +10,37 @@ A lightweight, configuration-driven Go build and release CLI.
 ## Install from source
 
 ```bash
-go install github.com/example/gobuild/cmd/gobuild@latest
+go install github.com/nor236/gomvn /cmd/gomvn @latest
 ```
 
 For local development:
 
 ```bash
 go mod tidy
-go run ./cmd/gobuild init
-go run ./cmd/gobuild validate
-go run ./cmd/gobuild build
+go run ./cmd/gomvn  init
+go run ./cmd/gomvn  validate
+go run ./cmd/gomvn  build
 ```
 
 ## Commands
 
 ```text
-gobuild init
-gobuild validate
-gobuild info
-gobuild build [--all | --os linux --arch amd64]
-gobuild test [--race] [--coverage]
-gobuild package
-gobuild release [--snapshot] [--version 1.2.3]
-gobuild verify
-gobuild clean
+gomvn  init
+gomvn  validate
+gomvn  info
+gomvn  build [--all | --os linux --arch amd64]
+gomvn  test [--race] [--coverage]
+gomvn  package
+gomvn  release [--snapshot] [--version 1.2.3]
+gomvn  verify
+gomvn  clean
 ```
 
 `build` compiles the configured target(s). `package` builds and creates configured archives. `release` runs tests (when enabled), builds, packages, computes SHA256 checksums and writes `manifest.json` and `checksums.txt`.
 
 ## Configuration
 
-See `gobuild.example.yml`. Copy it to `gobuild.yml` and adjust `project.main` and `metadata.package`/variable names to match your project.
+See `gomvn .example.yml`. Copy it to `gomvn .yml` and adjust `project.main` and `metadata.package`/variable names to match your project.
 
 ## Version injection
 
@@ -77,7 +77,7 @@ build:
 执行多平台构建并生成 CI 可读取的 JSON 报告：
 
 ```bash
-gobuild build --all --report dist/build-report.json
+gomvn build --all --report dist/build-report.json
 ```
 
 报告包含每个目标的状态、输出路径、耗时和失败原因。构建目录和打包目录必须位于项目根目录内；`clean` 会拒绝删除项目根目录或根目录之外的路径。
@@ -85,7 +85,7 @@ gobuild build --all --report dist/build-report.json
 
 ### Lifecycle hooks and artifact verification (V1.2)
 
-Hooks are optional and run sequentially at the configured lifecycle boundary. A hook is an executable plus an argument array; GoBuild does not invoke a shell, so shell expansion and pipelines are intentionally not supported. Hook working directories must remain inside the project root. A timeout such as `2m` can be configured.
+Hooks are optional and run sequentially at the configured lifecycle boundary. A hook is an executable plus an argument array; gomvn does not invoke a shell, so shell expansion and pipelines are intentionally not supported. Hook working directories must remain inside the project root. A timeout such as `2m` can be configured.
 
 ```yaml
 hooks:
@@ -101,12 +101,12 @@ hooks:
   postRelease: []
 ```
 
-After a release manifest has been generated, run `gobuild verify` to recalculate SHA256 for every listed artifact and fail if an artifact is missing, modified, or has an unsafe path.
+After a release manifest has been generated, run `gomvn verify` to recalculate SHA256 for every listed artifact and fail if an artifact is missing, modified, or has an unsafe path.
 
 
 ### Lifecycle hooks and artifact verification (V1.2)
 
-Hooks are optional and run sequentially at the configured lifecycle boundary. A hook is an executable plus an argument array; GoBuild does not invoke a shell, so shell expansion and pipelines are intentionally not supported. Hook working directories must remain inside the project root. A timeout such as `2m` can be configured.
+Hooks are optional and run sequentially at the configured lifecycle boundary. A hook is an executable plus an argument array; gomvn does not invoke a shell, so shell expansion and pipelines are intentionally not supported. Hook working directories must remain inside the project root. A timeout such as `2m` can be configured.
 
 ```yaml
 hooks:
@@ -122,20 +122,20 @@ hooks:
   postRelease: []
 ```
 
-After a release manifest has been generated, run `gobuild verify` to recalculate SHA256 for every listed artifact and fail if an artifact is missing, modified, or has an unsafe path.
+After a release manifest has been generated, run `gomvn verify` to recalculate SHA256 for every listed artifact and fail if an artifact is missing, modified, or has an unsafe path.
 
 ## V1.3 workspace and dependency commands
 
 ```bash
 # List main modules in the current go.work (or the current go.mod)
-gobuild modules
+gomvn modules
 
 # Build/test all main modules in the workspace
-gobuild build --all-modules
-gobuild test --all-modules
+gomvn build --all-modules
+gomvn test --all-modules
 
 # Export the resolved module graph and versions
-gobuild deps --output dist/dependencies.json
+gomvn deps --output dist/dependencies.json
 ```
 
 `--all-modules` operates on main modules reported by `go list -m -json all`; dependencies are not treated as build targets. Each module is built from its own directory. The dependency report records the versions selected by the Go toolchain and does not automatically upgrade dependencies.
@@ -147,16 +147,16 @@ gobuild deps --output dist/dependencies.json
 
 ```bash
 # 构建 Workspace 中所有主 Module
-gobuild build --all-modules
+gomvn build --all-modules
 
 # 测试所有主 Module
-gobuild test --all-modules
+gomvn test --all-modules
 
 # 构建并打包所有主 Module
-gobuild package --all-modules
+gomvn package --all-modules
 
 # 测试、构建、打包并生成统一发布清单
-gobuild release --all-modules
+gomvn release --all-modules
 ```
 
 多 Module 发布时，每个 Module 独立构建；归档文件统一写入 `package.output`，文件名带 Module 目录标识，`manifest.json` 中通过 `module` 字段标识来源。任一 Module 的测试或构建失败，Release 即终止，不生成成功发布清单。V1.4 使用顺序编排，避免多个 Module 同时写入相同输出目录。
@@ -166,19 +166,19 @@ gobuild release --all-modules
 Select a profile globally:
 
 ```bash
-gobuild --profile dev build
-gobuild --profile test test
-gobuild --profile prod release --all-modules
+gomvn --profile dev build
+gomvn --profile test test
+gomvn --profile prod release --all-modules
 ```
 
-Enable the task cache in `gobuild.yml`:
+Enable the task cache in `gomvn .yml`:
 
 ```yaml
 cache:
   enabled: true
 ```
 
-GoBuild stores task fingerprints in `.gobuild/cache`. A cached executable is reused only when the fingerprint and output both match. The fingerprint covers relevant Go source files, module/workspace manifests, the Go toolchain version, build arguments and target environment. Go's own compiler/module caches remain managed by the Go toolchain.
+gomvn stores task fingerprints in `.gomvn /cache`. A cached executable is reused only when the fingerprint and output both match. The fingerprint covers relevant Go source files, module/workspace manifests, the Go toolchain version, build arguments and target environment. Go's own compiler/module caches remain managed by the Go toolchain.
 
 Workspace modules are classified by the entry package name. `package main` modules produce executable artifacts; library modules are skipped by executable build/package steps and remain included in tests.
 

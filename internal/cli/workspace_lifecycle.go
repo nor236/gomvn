@@ -9,12 +9,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
-	"github.com/example/gobuild/internal/builder"
-	"github.com/example/gobuild/internal/config"
-	"github.com/example/gobuild/internal/packager"
-	"github.com/example/gobuild/internal/project"
-	"github.com/example/gobuild/internal/vcs"
+	"github.com/nor236/gomvn/internal/builder"
+	"github.com/nor236/gomvn/internal/buildlog"
+	"github.com/nor236/gomvn/internal/config"
+	"github.com/nor236/gomvn/internal/packager"
+	"github.com/nor236/gomvn/internal/project"
+	"github.com/nor236/gomvn/internal/vcs"
 )
 
 type workspaceArtifact struct {
@@ -28,6 +30,13 @@ func workspaceModules(root string, allModules bool) ([]project.Module, error) {
 		return []project.Module{{Path: "", Dir: root, Main: true}}, nil
 	}
 	return project.Modules(root)
+}
+
+func moduleName(m project.Module) string {
+	if m.Path == "" {
+		return "."
+	}
+	return m.Path
 }
 
 func moduleSlug(m project.Module) string {
@@ -56,6 +65,9 @@ func buildWorkspace(ctx context.Context, cfg config.Config, modules []project.Mo
 			return nil, typeErr
 		}
 		if moduleType == "library" {
+			buildlog.Info(buildlog.Stage, "skipping module",
+				buildlog.F("module", moduleName(module)),
+				buildlog.F("reason", "library"))
 			continue
 		}
 		moduleCfg := cfg
@@ -68,7 +80,11 @@ func buildWorkspace(ctx context.Context, cfg config.Config, modules []project.Mo
 		for _, target := range targets {
 			r, err := b.Build(ctx, target)
 			if err != nil {
-				return nil, fmt.Errorf("build module %s for %s: %w", module.Path, target.String(), err)
+				buildlog.Error(buildlog.Stage, "module build failed",
+					buildlog.F("module", moduleName(module)),
+					buildlog.F("target", target.String()),
+					buildlog.F("error", err))
+				return nil, fmt.Errorf("build module %s for %s: %w", moduleName(module), target.String(), err)
 			}
 			artifacts = append(artifacts, workspaceArtifact{Module: moduleSlug(module), Target: target, Binary: r.Binary})
 		}
@@ -85,12 +101,22 @@ func testWorkspace(ctx context.Context, modules []project.Module, cfg config.Con
 		args = append(args, "-coverprofile=coverage.out")
 	}
 	for _, module := range modules {
-		fmt.Fprintf(out, "Testing module %s\n", module.Path)
+		buildlog.Info(buildlog.Stage, "testing module",
+			buildlog.F("module", moduleName(module)),
+			buildlog.F("dir", module.Dir))
+		start := time.Now()
 		cmd := exec.CommandContext(ctx, "go", args...)
 		cmd.Dir, cmd.Stdout, cmd.Stderr = module.Dir, out, errOut
 		if err := cmd.Run(); err != nil {
-			return fmt.Errorf("test module %s: %w", module.Path, err)
+			buildlog.Error(buildlog.Detail, "tests failed",
+				buildlog.F("module", moduleName(module)),
+				buildlog.F("duration", time.Since(start)),
+				buildlog.F("error", err))
+			return fmt.Errorf("test module %s: %w", moduleName(module), err)
 		}
+		buildlog.Info(buildlog.Detail, "tests passed",
+			buildlog.F("module", moduleName(module)),
+			buildlog.F("duration", time.Since(start)))
 	}
 	return nil
 }
@@ -111,8 +137,17 @@ func packageWorkspace(root string, cfg config.Config, modules []project.Module, 
 			filename := item.Module + "_" + version + "_" + item.Target.String() + "." + format
 			dest := filepath.Join(root, cfg.Package.Output, filename)
 			if err := packager.Create(files, item.Binary, dest, format); err != nil {
+				buildlog.Error(buildlog.Stage, "archive failed",
+					buildlog.F("module", item.Module),
+					buildlog.F("format", format),
+					buildlog.F("path", dest),
+					buildlog.F("error", err))
 				return nil, err
 			}
+			buildlog.Info(buildlog.Stage, "created archive",
+				buildlog.F("module", item.Module),
+				buildlog.F("format", format),
+				buildlog.F("path", dest))
 			paths = append(paths, dest)
 		}
 	}

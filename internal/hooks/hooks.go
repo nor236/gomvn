@@ -10,7 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/example/gobuild/internal/config"
+	"github.com/nor236/gomvn/internal/buildlog"
+	"github.com/nor236/gomvn/internal/config"
 )
 
 type Result struct {
@@ -67,6 +68,19 @@ func Run(ctx context.Context, root string, list []config.Hook, stdout, stderr in
 			}
 			hctx, cancel = context.WithTimeout(ctx, d)
 		}
+		name := h.Name
+		if name == "" {
+			name = fmt.Sprintf("hook-%d", i+1)
+		}
+		command := strings.TrimSpace(h.Command + " " + strings.Join(h.Args, " "))
+		fields := []buildlog.Field{
+			buildlog.F("name", name),
+			buildlog.F("command", command),
+		}
+		if h.Dir != "" {
+			fields = append(fields, buildlog.F("dir", h.Dir))
+		}
+		buildlog.Info(buildlog.Stage, "running hook", fields...)
 		start := time.Now()
 		cmd := exec.CommandContext(hctx, h.Command, h.Args...)
 		cmd.Dir = dir
@@ -75,11 +89,18 @@ func Run(ctx context.Context, root string, list []config.Hook, stdout, stderr in
 		cmd.Stderr = stderr
 		err := cmd.Run()
 		cancel()
-		name := h.Name
-		if name == "" {
-			name = fmt.Sprintf("hook-%d", i+1)
+		duration := time.Since(start)
+		if err != nil {
+			buildlog.Error(buildlog.Detail, "hook failed",
+				buildlog.F("name", name),
+				buildlog.F("duration", duration),
+				buildlog.F("error", err))
+		} else {
+			buildlog.Info(buildlog.Detail, "hook finished",
+				buildlog.F("name", name),
+				buildlog.F("duration", duration))
 		}
-		r := Result{Name: name, Command: h.Command, Duration: time.Since(start), Status: "success"}
+		r := Result{Name: name, Command: h.Command, Duration: duration, Status: "success"}
 		if err != nil {
 			r.Status = "failed"
 			r.Error = err.Error()

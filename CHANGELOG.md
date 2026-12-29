@@ -4,7 +4,7 @@
 
 - Added bounded concurrent target execution with deterministic result ordering.
 - Added per-target status, duration and error reporting.
-- Added `gobuild build --report <path>` JSON build report.
+- Added `gomvnbuild --report <path>` JSON build report.
 - Merged GOOS/GOARCH/CGO_ENABLED into the child process environment without duplicate keys.
 - Added output-path validation and guarded `clean` against deleting project root/outside paths.
 - Hardened archive creation against traversal and duplicate entries.
@@ -17,14 +17,14 @@
 
 - Added declarative pre/post lifecycle hooks for build, package and release.
 - Hooks support argument arrays, project-relative working directories, environment overrides and timeouts; no shell is invoked.
-- Added `gobuild verify` to validate release artifacts against manifest SHA256 values.
+- Added `gomvnverify` to validate release artifacts against manifest SHA256 values.
 - Added integrity verification tests, including tampering and path traversal cases.
 - Propagated CLI cancellation context to package and release subprocesses.
 
 ## V1.3
-- Added Go workspace/main-module discovery via `gobuild modules`.
+- Added Go workspace/main-module discovery via `gomvnmodules`.
 - Added `build --all-modules` and `test --all-modules` for workspace builds.
-- Added `gobuild deps` to export the resolved Go module dependency/version graph as JSON.
+- Added `gomvndeps` to export the resolved Go module dependency/version graph as JSON.
 - Hardened lifecycle hook working-directory validation against symlink escapes.
 
 
@@ -37,6 +37,6 @@
 
 ## V1.5.0
 - Added dev/test/prod profile overlays selectable with `--profile`.
-- Added opt-in task fingerprint cache under `.gobuild/cache`; fingerprints include source inputs, Go version, build arguments and target environment.
+- Added opt-in task fingerprint cache under `.gomvn/cache`; fingerprints include source inputs, Go version, build arguments and target environment.
 - Added module entry-package classification; Workspace lifecycle skips library modules as executable artifacts.
 - Added cache fingerprint and record tests.

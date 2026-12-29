@@ -81,7 +81,7 @@ func Create(srcFiles []File, binary, dest, format string) error {
 	if err := os.MkdirAll(filepath.Dir(dest), 0755); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(dest), ".gobuild-*.tmp")
+	tmp, err := os.CreateTemp(filepath.Dir(dest), ".gomvn-*.tmp")
 	if err != nil {
 		return err
 	}

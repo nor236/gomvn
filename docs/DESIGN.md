@@ -1,8 +1,8 @@
-# GoBuild V1.0 Technical Design
+# gomvnV1.0 Technical Design
 
 ## Scope
 
-GoBuild standardizes local Go project validation, compilation, tests, packaging and release metadata. It delegates compilation and module resolution to the official Go toolchain and uses Git CLI for repository metadata.
+gomvnstandardizes local Go project validation, compilation, tests, packaging and release metadata. It delegates compilation and module resolution to the official Go toolchain and uses Git CLI for repository metadata.
 
 ## Architecture
 
@@ -57,7 +57,7 @@ Parallel build configuration is reserved but sequential execution is used in the
 
 ### 构建报告
 
-`gobuild build --report dist/build-report.json` 可输出机器可读 JSON，包含目标平台、状态、产物路径、耗时和错误。报告适合作为 CI Job Artifact 或后续 Agent 工具调用结果。
+`gomvnbuild --report dist/build-report.json` 可输出机器可读 JSON，包含目标平台、状态、产物路径、耗时和错误。报告适合作为 CI Job Artifact 或后续 Agent 工具调用结果。
 
 ### 安全与可靠性
 
@@ -80,20 +80,20 @@ Parallel build configuration is reserved but sequential execution is used in the
 
 ## V1.2 Hooks and verification
 
-Lifecycle hooks are declarative command invocations (command + args), executed without a shell. This avoids shell interpolation surprises and keeps behavior consistent across supported operating systems. Hook execution is sequential and stops on the first failure. Optional timeout and project-relative working directory are supported. Hooks are intentionally not a general plugin runtime: they cannot mutate GoBuild's in-memory pipeline or register new lifecycle phases.
+Lifecycle hooks are declarative command invocations (command + args), executed without a shell. This avoids shell interpolation surprises and keeps behavior consistent across supported operating systems. Hook execution is sequential and stops on the first failure. Optional timeout and project-relative working directory are supported. Hooks are intentionally not a general plugin runtime: they cannot mutate gomvn's in-memory pipeline or register new lifecycle phases.
 
-`gobuild verify` reads `manifest.json`, rejects artifact paths escaping the configured output directory, recomputes SHA256 and compares each digest. This is integrity verification, not authenticity verification; signed manifests and artifact provenance attestations remain future work.
+`gomvnverify` reads `manifest.json`, rejects artifact paths escaping the configured output directory, recomputes SHA256 and compares each digest. This is integrity verification, not authenticity verification; signed manifests and artifact provenance attestations remain future work.
 
 
 ## V1.2 Hooks and verification
 
 Lifecycle hooks are declarative command invocations (command + args), executed without a shell. Hook execution is sequential and stops on the first failure. Optional timeout and project-relative working directory are supported. Hooks are intentionally not a general plugin runtime.
 
-`gobuild verify` reads `manifest.json`, rejects artifact paths escaping the configured output directory, recomputes SHA256 and compares each digest. This is integrity verification, not authenticity verification; signed manifests and artifact provenance attestations remain future work.
+`gomvnverify` reads `manifest.json`, rejects artifact paths escaping the configured output directory, recomputes SHA256 and compares each digest. This is integrity verification, not authenticity verification; signed manifests and artifact provenance attestations remain future work.
 
 ## V1.3 workspace behavior
 
-GoBuild delegates workspace/module resolution to the installed Go toolchain (`go list -m -json all`). Only entries marked `Main` are workspace build targets. `build --all-modules` and `test --all-modules` execute each main module independently from its module directory; ordinary commands retain the single-project behavior. `deps` exports the resolved module graph without changing `go.mod` or `go.sum`. Dependency upgrades and cache invalidation policy remain delegated to Go in this release; GoBuild does not maintain a competing dependency or compiler cache.
+gomvndelegates workspace/module resolution to the installed Go toolchain (`go list -m -json all`). Only entries marked `Main` are workspace build targets. `build --all-modules` and `test --all-modules` execute each main module independently from its module directory; ordinary commands retain the single-project behavior. `deps` exports the resolved module graph without changing `go.mod` or `go.sum`. Dependency upgrades and cache invalidation policy remain delegated to Go in this release; gomvndoes not maintain a competing dependency or compiler cache.
 
 
 ## V1.4 Workspace lifecycle

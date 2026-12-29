@@ -8,24 +8,34 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"time"
 
-	"github.com/example/gobuild/internal/project"
+	"github.com/nor236/gomvn/internal/buildlog"
+	"github.com/nor236/gomvn/internal/project"
 	"github.com/spf13/cobra"
 )
 
 func modulesCmd() *cobra.Command {
 	return &cobra.Command{Use: "modules", Short: "List Go workspace modules", RunE: func(cmd *cobra.Command, args []string) error {
+		start := time.Now()
 		_, root, err := load()
 		if err != nil {
 			return err
 		}
+		buildlog.Info(buildlog.Root, "starting modules", buildlog.F("root", root))
 		items, err := project.Modules(root)
 		if err != nil {
 			return err
 		}
 		for _, m := range items {
-			fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\n", m.Path, m.Dir)
+			buildlog.Info(buildlog.Stage, "module",
+				buildlog.F("module", moduleName(m)),
+				buildlog.F("dir", m.Dir))
 		}
+		buildlog.Info(buildlog.Root, "modules complete",
+			buildlog.F("status", "success"),
+			buildlog.F("modules", len(items)),
+			buildlog.F("duration", time.Since(start)))
 		return nil
 	}}
 }
@@ -33,10 +43,12 @@ func modulesCmd() *cobra.Command {
 func depsCmd() *cobra.Command {
 	var output string
 	return &cobra.Command{Use: "deps", Short: "Report module dependencies and versions", RunE: func(cmd *cobra.Command, args []string) error {
+		start := time.Now()
 		_, root, err := load()
 		if err != nil {
 			return err
 		}
+		buildlog.Info(buildlog.Root, "starting deps", buildlog.F("root", root))
 		x := exec.CommandContext(cmd.Context(), "go", "list", "-m", "-json", "all")
 		x.Dir = root
 		data, err := x.Output()
@@ -71,16 +83,28 @@ func depsCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
+		destination := "stdout"
 		if output == "" {
-			_, err = cmd.OutOrStdout().Write(append(result, '\n'))
-			return err
+			if _, err = cmd.OutOrStdout().Write(append(result, '\n')); err != nil {
+				return err
+			}
+		} else {
+			if !filepath.IsAbs(output) {
+				output = filepath.Join(root, output)
+			}
+			if err = os.MkdirAll(filepath.Dir(output), 0755); err != nil {
+				return err
+			}
+			if err = os.WriteFile(output, append(result, '\n'), 0644); err != nil {
+				return err
+			}
+			destination = output
 		}
-		if !filepath.IsAbs(output) {
-			output = filepath.Join(root, output)
-		}
-		if err = os.MkdirAll(filepath.Dir(output), 0755); err != nil {
-			return err
-		}
-		return os.WriteFile(output, append(result, '\n'), 0644)
+		buildlog.Info(buildlog.Root, "deps complete",
+			buildlog.F("status", "success"),
+			buildlog.F("dependencies", len(all)),
+			buildlog.F("output", destination),
+			buildlog.F("duration", time.Since(start)))
+		return nil
 	}}
 }

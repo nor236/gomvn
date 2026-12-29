@@ -6,15 +6,15 @@
 - **借鉴 GoReleaser**：多平台交叉编译、版本管理、产物打包、校验和、发布。
 - **保持 Go 原生**：底层直接调用 `go`、`git` 等工具，不重新实现 Go 编译器和依赖系统。
 
-我建议 MVP 暂定名称为 `gobuild`。
+我建议 MVP 暂定名称为 `gomvn `。
 
 ## **一、产品定位**
 
-**GoBuild：统一 Go 项目构建、测试、打包与发布工具。**
+**gomvn ：统一 Go 项目构建、测试、打包与发布工具。**
 
 它解决的不是 Go 语言本身的编译问题，而是企业项目中重复、分散、不规范的工程化问题。
 
-## **GoBuild 核心能力**
+## **gomvn 核心能力**
 
 **项目配置**
 
@@ -63,34 +63,34 @@ MVP 的原则：**常用功能开箱即用，复杂功能通过配置开启，�
 
 ```
 # 初始化配置
-gobuild init
+gomvn init
 
 # 检查配置和项目
-gobuild validate
+gomvn validate
 
 # 编译
-gobuild build
+gomvn build
 
 # 单元测试
-gobuild test
+gomvn test
 
 # 构建并打包
-gobuild package
+gomvn package
 
 # 多平台构建
-gobuild package --all
+gomvn package --all
 
 # 发布构建
-gobuild release
+gomvn release
 
 # 清理
-gobuild clean
+gomvn clean
 
 # 查看项目信息
-gobuild info
+gomvn info
 
 # 查看版本
-gobuild version
+gomvn version
 ```
 
 核心命令语义：
@@ -112,7 +112,7 @@ gobuild version
 例如：
 
 ```
-gobuild package
+gomvn package
 ```
 
 自动执行：
@@ -137,12 +137,12 @@ Maven+1
 
 ### **2. 项目配置文件**
 
-统一使用项目根目录的 `gobuild.yml`。
+统一使用项目根目录的 `gomvn .yml`。
 
 下面是建议的 MVP 配置：
 
 ```
-# gobuild.yml
+# gomvn .yml
 version: 1
 
 project:
@@ -207,7 +207,7 @@ metadata:
 
 我建议采用 6 个标准阶段：
 
-## **GoBuild Lifecycle**
+## **gomvn Lifecycle**
 
 1. **Validate**
 
@@ -291,7 +291,7 @@ go build \
 执行：
 
 ```
-gobuild package --all
+gomvn package --all
 ```
 
 输出：
@@ -358,9 +358,9 @@ go build \
 支持：
 
 ```
-gobuild release --snapshot
-gobuild release --version 1.0.0
-gobuild release
+gomvn release --snapshot
+gomvn release --version 1.0.0
+gomvn release
 ```
 
 版本解析规则：
@@ -462,9 +462,9 @@ Go Toolchain · Git · Filesystem · Archive · Logger
 建议采用模块化单体，而不是过度拆分。
 
 ```
-gobuild/
+gomvn /
 ├── cmd/
-│   └── gobuild/
+│   └── gomvn /
 │       └── main.go
 ├── internal/
 │   ├── cli/
@@ -503,7 +503,7 @@ gobuild/
 ├── examples/
 ├── docs/
 ├── go.mod
-├── gobuild.yml
+├── gomvn .yml
 └── README.md
 ```
 
@@ -559,10 +559,10 @@ gobuild/
 
 ```
 # 开发模式：快速编译
-gobuild build
+gomvn build
 
 # CI 模式：严格校验和完整测试
-gobuild release --snapshot
+gomvn release --snapshot
 ```
 
 Snapshot 特别适合 CI 验证，不需要正式 Git Tag。GoReleaser 也采用了类似的本地快照发布思路。
@@ -638,7 +638,7 @@ GoReleaser+1
 
 ## **十、我最终建议的产品形态**
 
-# **GoBuild**
+# **gomvn **
 
 Lightweight Go Build & Release Tool
 
@@ -651,13 +651,13 @@ MVP
 **核心命令**
 
 ```
-gobuild init
-gobuild validate
-gobuild build
-gobuild test
-gobuild package
-gobuild release
-gobuild clean
+gomvn init
+gomvn validate
+gomvn build
+gomvn test
+gomvn package
+gomvn release
+gomvn clean
 ```
 
 **核心技术原则**
@@ -670,6 +670,6 @@ gobuild clean
 
 **我的一个额外建议：** 不要把它设计成单纯的 `go build` 命令包装器。它真正的价值应该是统一企业内部 Go 项目的构建标准，让不同团队的项目拥有一致的构建入口、版本规范、产物目录、校验机制和发布流程。
 
-这也方便后续接入你正在规划的 AI Coding / Agentic SDLC 平台，让 Coding Agent 完成代码开发后，可以调用 GoBuild 执行标准化构建、测试和制品验证。
+这也方便后续接入你正在规划的 AI Coding / Agentic SDLC 平台，让 Coding Agent 完成代码开发后，可以调用 gomvn 执行标准化构建、测试和制品验证。
 
- 
+

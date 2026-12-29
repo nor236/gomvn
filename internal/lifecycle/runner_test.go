@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/example/gobuild/internal/config"
+	"github.com/nor236/gomvn/internal/config"
 )
 
 func TestRunTargetsPreservesOrder(t *testing.T) {

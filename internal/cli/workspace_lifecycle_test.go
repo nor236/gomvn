@@ -3,7 +3,7 @@ package cli
 import (
 	"testing"
 
-	"github.com/example/gobuild/internal/project"
+	"github.com/nor236/gomvn/internal/project"
 )
 
 func TestModuleSlugUsesModulePath(t *testing.T) {

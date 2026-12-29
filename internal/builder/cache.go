@@ -28,7 +28,7 @@ func fingerprint(root string, args []string, env map[string]string) (string, err
 		}
 		if d.IsDir() {
 			n := d.Name()
-			if p != root && (n == ".git" || n == ".gobuild" || n == "dist" || n == "vendor") {
+			if p != root && (n == ".git" || n == ".gomvn" || n == "dist" || n == "vendor") {
 				return filepath.SkipDir
 			}
 			return nil
@@ -71,7 +71,7 @@ func fingerprint(root string, args []string, env map[string]string) (string, err
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 func cachePaths(root, output string) (string, string) {
-	dir := filepath.Join(root, ".gobuild", "cache")
+	dir := filepath.Join(root, ".gomvn", "cache")
 	sum := sha256.Sum256([]byte(output))
 	return filepath.Join(dir, hex.EncodeToString(sum[:8])+".json"), dir
 }

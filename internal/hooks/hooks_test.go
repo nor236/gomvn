@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/example/gobuild/internal/config"
+	"github.com/nor236/gomvn/internal/config"
 )
 
 func TestRunHook(t *testing.T) {
