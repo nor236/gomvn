@@ -24,8 +24,11 @@ func buildCmd() *cobra.Command {
 	var all, allModules bool
 	var targetOS, targetArch, version, reportPath string
 	c := &cobra.Command{Use: "build", Short: "Build the Go project", RunE: func(cmd *cobra.Command, args []string) error {
+		log := commandLogger(cmd.OutOrStdout(), cmd.ErrOrStderr())
+		log.Section("Build")
 		cfg, root, e := load()
 		if e != nil {
+			log.Error("config", e.Error(), nil)
 			return e
 		}
 		if cfg.Project.Name == "" {
@@ -47,6 +50,7 @@ func buildCmd() *cobra.Command {
 			targets = []config.Target{{OS: targetOS, Arch: targetArch}}
 		}
 		git := vcs.Detect(root, version, false)
+		log.Info("build", "starting build", map[string]interface{}{"project": cfg.Project.Name, "profile": profileName, "targets": len(targets)})
 		if _, e = hooks.Run(cmd.Context(), root, cfg.Hooks.PreBuild, cmd.OutOrStdout(), cmd.ErrOrStderr()); e != nil {
 			return e
 		}
@@ -62,7 +66,7 @@ func buildCmd() *cobra.Command {
 					return typeErr
 				}
 				if moduleType == "library" {
-					fmt.Fprintf(cmd.OutOrStdout(), "Skipped library module %s\n", module.Path)
+					log.Warn("module", "skipping library module", map[string]interface{}{"module": module.Path})
 					continue
 				}
 				moduleCfg := cfg
@@ -77,14 +81,19 @@ func buildCmd() *cobra.Command {
 						failures = append(failures, module.Path+"/"+target.String()+": "+err.Error())
 						break
 					}
-					fmt.Fprintf(cmd.OutOrStdout(), "Built module %s: %s\n", module.Path, result.Binary)
+					log.Info("build", "module target built", map[string]interface{}{"module": module.Path, "target": target.String(), "output": result.Binary, "cached": result.Cached, "duration": result.Duration.Round(time.Millisecond).String()})
 				}
 			}
 			if len(failures) > 0 {
 				return fmt.Errorf("workspace build failures: %s", strings.Join(failures, "; "))
 			}
 			_, e = hooks.Run(cmd.Context(), root, cfg.Hooks.PostBuild, cmd.OutOrStdout(), cmd.ErrOrStderr())
-			return e
+			if e != nil {
+				log.Error("build", "post-build hook failed", map[string]interface{}{"error": e.Error()})
+				return e
+			}
+			log.Info("success", "workspace build completed", map[string]interface{}{"modules": len(modules), "targets_per_module": len(targets)})
+			return nil
 		}
 		b := builder.Builder{Root: root, Config: cfg, Git: git, Verbose: verbose}
 		results, runErr := lifecycle.RunTargets(cmd.Context(), targets, cfg.Build.Parallel, func(ctx context.Context, target config.Target) (string, error) {
@@ -93,9 +102,9 @@ func buildCmd() *cobra.Command {
 		})
 		for _, result := range results {
 			if result.Status == "success" {
-				fmt.Fprintf(cmd.OutOrStdout(), "Built %s (%s) in %s\n", result.Output, result.Target.String(), result.Duration.Round(time.Millisecond))
+				log.Info("build", "target built", map[string]interface{}{"target": result.Target.String(), "output": result.Output, "duration": result.Duration.Round(time.Millisecond).String()})
 			} else {
-				fmt.Fprintf(cmd.ErrOrStderr(), "Failed %s: %s\n", result.Target.String(), result.Error)
+				log.Error("build", "target failed", map[string]interface{}{"target": result.Target.String(), "error": result.Error})
 			}
 		}
 		if runErr == nil {
@@ -107,6 +116,11 @@ func buildCmd() *cobra.Command {
 			if err := writeBuildReport(root, reportPath, results); err != nil {
 				return err
 			}
+		}
+		if runErr != nil {
+			log.Error("build", "build failed", map[string]interface{}{"error": runErr.Error()})
+		} else {
+			log.Info("success", "build completed", map[string]interface{}{"targets": len(results)})
 		}
 		return runErr
 	}}
@@ -121,6 +135,8 @@ func buildCmd() *cobra.Command {
 func testCmd() *cobra.Command {
 	var race, coverage, allModules bool
 	c := &cobra.Command{Use: "test", Short: "Run Go tests", RunE: func(cmd *cobra.Command, args []string) error {
+		log := commandLogger(cmd.OutOrStdout(), cmd.ErrOrStderr())
+		log.Section("Test")
 		cfg, root, e := load()
 		if e != nil {
 			return e
@@ -141,14 +157,17 @@ func testCmd() *cobra.Command {
 				return err
 			}
 			for _, module := range modules {
-				fmt.Fprintf(cmd.OutOrStdout(), "Testing module %s\n", module.Path)
+				log.Info("test", "testing module", map[string]interface{}{"module": module.Path})
 				x := exec.CommandContext(cmd.Context(), "go", a...)
 				x.Dir = module.Dir
 				x.Stdout = cmd.OutOrStdout()
 				x.Stderr = cmd.ErrOrStderr()
+				started := time.Now()
 				if err = x.Run(); err != nil {
+					log.Error("test", "module tests failed", map[string]interface{}{"module": module.Path, "duration": time.Since(started).Round(time.Millisecond).String(), "error": err.Error()})
 					return fmt.Errorf("test module %s: %w", module.Path, err)
 				}
+				log.Info("success", "module tests passed", map[string]interface{}{"module": module.Path, "duration": time.Since(started).Round(time.Millisecond).String()})
 			}
 			return nil
 		}
@@ -156,7 +175,15 @@ func testCmd() *cobra.Command {
 		x.Dir = root
 		x.Stdout = cmd.OutOrStdout()
 		x.Stderr = cmd.ErrOrStderr()
-		return x.Run()
+		started := time.Now()
+		log.Info("test", "running go test", map[string]interface{}{"directory": root, "race": race || cfg.Test.Race, "coverage": coverage || cfg.Test.Coverage})
+		err := x.Run()
+		if err != nil {
+			log.Error("test", "tests failed", map[string]interface{}{"duration": time.Since(started).Round(time.Millisecond).String(), "error": err.Error()})
+			return err
+		}
+		log.Info("success", "tests passed", map[string]interface{}{"duration": time.Since(started).Round(time.Millisecond).String()})
+		return nil
 	}}
 	c.Flags().BoolVar(&race, "race", false, "enable race detector")
 	c.Flags().BoolVar(&coverage, "coverage", false, "collect coverage")
@@ -171,6 +198,8 @@ func packageCmd() *cobra.Command {
 	return c
 }
 func runPackage(ctx context.Context, snapshot bool, override string, allModules bool) error {
+	log := commandLogger(os.Stdout, os.Stderr)
+	log.Section("Package")
 	cfg, root, e := load()
 	if e != nil {
 		return e
@@ -184,6 +213,7 @@ func runPackage(ctx context.Context, snapshot bool, override string, allModules 
 		}
 	}
 	git := vcs.Detect(root, override, snapshot)
+	log.Info("package", "starting package assembly", map[string]interface{}{"project": cfg.Project.Name, "version": git.Version, "profile": profileName})
 	if _, e = hooks.Run(ctx, root, cfg.Hooks.PrePackage, os.Stdout, os.Stderr); e != nil {
 		return e
 	}
@@ -200,11 +230,21 @@ func runPackage(ctx context.Context, snapshot bool, override string, allModules 
 		if err != nil {
 			return err
 		}
-		if _, err = packageWorkspace(root, cfg, modules, built, git.Version); err != nil {
+		paths, err := packageWorkspace(root, cfg, modules, built, git.Version)
+		if err != nil {
+			log.Error("package", "workspace package failed", map[string]interface{}{"error": err.Error()})
 			return err
 		}
+		for _, path := range paths {
+			log.Info("success", "artifact packaged", map[string]interface{}{"file": path})
+		}
 		_, err = hooks.Run(ctx, root, cfg.Hooks.PostPackage, os.Stdout, os.Stderr)
-		return err
+		if err != nil {
+			log.Error("package", "post-package hook failed", map[string]interface{}{"error": err.Error()})
+			return err
+		}
+		log.Info("success", "workspace package completed", map[string]interface{}{"artifacts": len(paths)})
+		return nil
 	}
 	b := builder.Builder{Root: root, Config: cfg, Git: git, Verbose: verbose}
 	for _, t := range targets {
@@ -224,12 +264,17 @@ func runPackage(ctx context.Context, snapshot bool, override string, allModules 
 				cleanup()
 				return e
 			}
-			fmt.Println("Packaged", dest)
+			log.Info("success", "artifact packaged", map[string]interface{}{"file": dest, "target": t.String(), "format": f})
 		}
 		cleanup()
 	}
 	_, e = hooks.Run(ctx, root, cfg.Hooks.PostPackage, os.Stdout, os.Stderr)
-	return e
+	if e != nil {
+		log.Error("package", "package failed", map[string]interface{}{"error": e.Error()})
+		return e
+	}
+	log.Info("success", "package completed", nil)
+	return nil
 }
 func mustOS() string   { return runtime.GOOS }
 func mustArch() string { return runtime.GOARCH }

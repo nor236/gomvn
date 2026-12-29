@@ -19,6 +19,9 @@ func releaseCmd() *cobra.Command {
 	var snapshot, allModules bool
 	var version string
 	c := &cobra.Command{Use: "release", Short: "Run tests, build, package and generate release metadata", RunE: func(cmd *cobra.Command, args []string) error {
+		log := commandLogger(cmd.OutOrStdout(), cmd.ErrOrStderr())
+		log.Section("Release")
+		started := time.Now()
 		cfg, root, err := load()
 		if err != nil {
 			return err
@@ -34,6 +37,7 @@ func releaseCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
+		log.Info("release", "starting release pipeline", map[string]interface{}{"project": cfg.Project.Name, "version": git.Version, "profile": profileName, "modules": len(modules)})
 		for _, module := range modules {
 			if err = project.Validate(module.Dir, cfg.Project.Main); err != nil {
 				return fmt.Errorf("validate module %s: %w", module.Path, err)
@@ -43,10 +47,16 @@ func releaseCmd() *cobra.Command {
 			return err
 		}
 		if cfg.Test.Enabled {
+			log.Section("Tests")
 			if err = testWorkspace(cmd.Context(), modules, cfg, cmd.OutOrStdout(), cmd.ErrOrStderr()); err != nil {
+				log.Error("test", "release tests failed", map[string]interface{}{"error": err.Error()})
 				return err
 			}
+			log.Info("success", "tests completed", nil)
+		} else {
+			log.Warn("test", "tests are disabled; skipping", nil)
 		}
+		log.Section("Build")
 		targets := cfg.ResolveTargets()
 		if len(cfg.Build.GOOS) == 0 && len(cfg.Build.GOARCH) == 0 {
 			targets = []config.Target{{OS: runtime.GOOS, Arch: runtime.GOARCH}}
@@ -64,6 +74,7 @@ func releaseCmd() *cobra.Command {
 		if _, err = hooks.Run(cmd.Context(), root, cfg.Hooks.PrePackage, cmd.OutOrStdout(), cmd.ErrOrStderr()); err != nil {
 			return err
 		}
+		log.Section("Package")
 		paths, err := packageWorkspace(root, cfg, modules, built, git.Version)
 		if err != nil {
 			return err
@@ -80,7 +91,7 @@ func releaseCmd() *cobra.Command {
 			name := filepath.Base(path)
 			item := built[i/len(cfg.Package.Formats)]
 			m.Artifacts = append(m.Artifacts, release.Artifact{Name: name, Module: item.Module, OS: item.Target.OS, Arch: item.Target.Arch, Format: cfg.Package.Formats[i%len(cfg.Package.Formats)], SHA256: hash})
-			fmt.Fprintln(cmd.OutOrStdout(), "Released", path)
+			log.Info("release", "artifact prepared", map[string]interface{}{"file": path, "module": item.Module, "sha256": hash})
 		}
 		if _, err = hooks.Run(cmd.Context(), root, cfg.Hooks.PostPackage, cmd.OutOrStdout(), cmd.ErrOrStderr()); err != nil {
 			return err
@@ -93,6 +104,7 @@ func releaseCmd() *cobra.Command {
 		if _, err = hooks.Run(cmd.Context(), root, cfg.Hooks.PostRelease, cmd.OutOrStdout(), cmd.ErrOrStderr()); err != nil {
 			return err
 		}
+		log.Info("success", "release completed", map[string]interface{}{"artifacts": len(paths), "duration": time.Since(started).Round(time.Millisecond).String()})
 		return nil
 	}}
 	c.Flags().BoolVar(&snapshot, "snapshot", false, "allow dirty tree and mark snapshot version")

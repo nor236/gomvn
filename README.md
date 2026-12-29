@@ -212,3 +212,29 @@ package:
 ```
 
 Filtering replaces `${key}` placeholders only for selected text resources. Built-ins include `project.name`, `project.version`, `module.name`, `git.commit`, `git.branch`, `build.goos`, `build.goarch`, `build.time`, and `go.version`; values under `package.variables` provide custom variables and override built-ins. If `failOnMissing` is true, an unresolved placeholder fails packaging. Filtering happens in a temporary staging directory; source files are never modified. Binary resources are not filtered unless explicitly selected with `filtering: true`.
+
+## Structured build logs
+
+gomvn prints lifecycle-oriented logs for build, test, package and release. Pretty logs are optimized for terminal reading; JSON mode emits one structured event per line (NDJSON) for CI log ingestion and AI agents.
+
+```bash
+# Human-readable logs (default)
+gomvn release --all-modules
+
+# Detailed diagnostics, including debug events
+gomvn --log-level debug build --all
+
+# Machine-readable NDJSON logs
+gomvn --log-format json --log-level info package
+
+# Disable terminal colors
+gomvn --no-color build
+```
+
+Global options:
+
+- `--log-level`: `debug`, `info`, `warn`, `error` (default `info`).
+- `--log-format`: `pretty` or `json` (default `pretty`).
+- `--no-color`: disable ANSI colors. `NO_COLOR` is also respected.
+
+Each event includes a timestamp, level, event type, message and optional key/value fields such as module, target, output, duration and cache status. Compiler output is passed through unchanged so Go diagnostics retain their original formatting.

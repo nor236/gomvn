@@ -3,8 +3,10 @@ package cli
 import (
 	"fmt"
 	"github.com/nor236/gomvn/internal/config"
+	"github.com/nor236/gomvn/internal/logging"
 	"github.com/nor236/gomvn/internal/project"
 	"github.com/spf13/cobra"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +15,9 @@ import (
 var cfgFile string
 var verbose bool
 var profileName string
+var logLevel string
+var logFormat string
+var noColor bool
 
 func Execute() {
 	if err := NewRoot().Execute(); err != nil {
@@ -25,6 +30,9 @@ func NewRoot() *cobra.Command {
 	r.PersistentFlags().StringVarP(&cfgFile, "config", "c", "gomvn.yml", "configuration file")
 	r.PersistentFlags().BoolVarP(&verbose, "verbose", "v", false, "verbose output")
 	r.PersistentFlags().StringVar(&profileName, "profile", "", "configuration profile (dev/test/prod)")
+	r.PersistentFlags().StringVar(&logLevel, "log-level", "info", "log level (debug/info/warn/error)")
+	r.PersistentFlags().StringVar(&logFormat, "log-format", "pretty", "log format (pretty/json)")
+	r.PersistentFlags().BoolVar(&noColor, "no-color", false, "disable colored log output")
 	r.AddCommand(initCmd(), validateCmd(), infoCmd(), buildCmd(), testCmd(), packageCmd(), releaseCmd(), verifyCmd(), modulesCmd(), depsCmd(), cleanCmd())
 	return r
 }
@@ -114,4 +122,14 @@ func cleanCmd() *cobra.Command {
 		}
 		return os.RemoveAll(target)
 	}}
+}
+
+func commandLogger(cmdOut, cmdErr io.Writer) *logging.Logger {
+	color := false
+	if !noColor {
+		if info, err := os.Stdout.Stat(); err == nil && info.Mode()&os.ModeCharDevice != 0 {
+			color = true
+		}
+	}
+	return logging.New(cmdOut, cmdErr, logLevel, logFormat, color)
 }

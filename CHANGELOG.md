@@ -48,3 +48,12 @@
 - Added build-time text filtering with built-in and custom variables.
 - Added temporary staging, duplicate destination detection, and traversal/symlink protections.
 - Preserved legacy `package.include` and `package.exclude` configuration.
+
+## V1.6 - Structured lifecycle logs
+
+- Added readable, timestamped lifecycle logs for build, test, package and release.
+- Added `--log-level` (`debug/info/warn/error`) and `--log-format` (`pretty/json`) global options.
+- Added NDJSON output for CI ingestion and AI-agent workflows.
+- Added target/module/output/duration/cache metadata to build events and artifact metadata to package/release events.
+- Added `--no-color` and `NO_COLOR` support.
+- Kept raw Go compiler/test output intact for actionable diagnostics.

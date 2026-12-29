@@ -18,8 +18,30 @@ test:
 package:
   output: dist
   formats: [tar.gz, zip]
-  include: [configs/*, scripts/*, README.md]
-  exclude: ["*.log"]
+  # Legacy root-relative includes remain supported.
+  include: [README.md]
+  exclude: ["*.log", "**/*.tmp"]
+  # Explicit resource mappings: source file -> target filename,
+  # source directory -> target directory (relative layout is preserved).
+  resources:
+    - source: configs
+      target: etc/my-service
+      includes: ["**/*.yaml", "**/*.yml"]
+      excludes: ["local.*"]
+      filtering: true
+    - source: scripts/start.sh
+      target: bin/my-service-start
+      filtering: false
+    - source: LICENSE
+      target: LEGAL.txt
+  filtering:
+    enabled: true
+    failOnMissing: true
+    beginToken: "${"
+    endToken: "}"
+  variables:
+    deploy.profile: prod
+    service.port: "8080"
 release:
   enabled: true
   version: auto
