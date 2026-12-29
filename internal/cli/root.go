@@ -2,14 +2,12 @@ package cli
 
 import (
 	"fmt"
-	"github.com/nor236/gomvn/internal/buildlog"
 	"github.com/nor236/gomvn/internal/config"
 	"github.com/nor236/gomvn/internal/project"
 	"github.com/spf13/cobra"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"time"
 )
 
 var cfgFile string
@@ -18,12 +16,12 @@ var profileName string
 
 func Execute() {
 	if err := NewRoot().Execute(); err != nil {
-		buildlog.Error(buildlog.Root, "failed", buildlog.F("error", err))
+		fmt.Fprintln(os.Stderr, "Error:", err)
 		os.Exit(1)
 	}
 }
 func NewRoot() *cobra.Command {
-	r := &cobra.Command{Use: "gomvn", Short: "Lightweight Go build and release tool", SilenceUsage: true, SilenceErrors: true}
+	r := &cobra.Command{Use: "gomvn", Short: "Lightweight Go build and release tool", SilenceUsage: true}
 	r.PersistentFlags().StringVarP(&cfgFile, "config", "c", "gomvn.yml", "configuration file")
 	r.PersistentFlags().BoolVarP(&verbose, "verbose", "v", false, "verbose output")
 	r.PersistentFlags().StringVar(&profileName, "profile", "", "configuration profile (dev/test/prod)")
@@ -59,21 +57,12 @@ func load() (config.Config, string, error) {
 }
 func initCmd() *cobra.Command {
 	return &cobra.Command{Use: "init", Short: "Create a starter gomvn.yml", RunE: func(cmd *cobra.Command, args []string) error {
-		start := time.Now()
 		if _, e := os.Stat("gomvn.yml"); e == nil {
 			return fmt.Errorf("gomvn.yml already exists")
 		}
 		name := filepath.Base(mustWD())
-		buildlog.Info(buildlog.Root, "starting init", buildlog.F("project", name))
 		content := fmt.Sprintf("version: 1\nproject:\n  name: %s\n  type: binary\n  main: ./cmd/server\nbuild:\n  output: dist/bin\n  cgo: 0\n  parallel: 2\ntest:\n  enabled: true\npackage:\n  output: dist\n  formats: [tar.gz, zip]\n  include: [configs/**, scripts/**, README.md]\nrelease:\n  enabled: true\n  version: auto\n  checksum: sha256\n  manifest: true\nmetadata:\n  package: main\n  version: Version\n  commit: Commit\n  branch: Branch\n  buildTime: BuildTime\n", name)
-		if e := os.WriteFile("gomvn.yml", []byte(content), 0644); e != nil {
-			return e
-		}
-		buildlog.Info(buildlog.Root, "init complete",
-			buildlog.F("status", "success"),
-			buildlog.F("path", "gomvn.yml"),
-			buildlog.F("duration", time.Since(start)))
-		return nil
+		return os.WriteFile("gomvn.yml", []byte(content), 0644)
 	}}
 }
 func mustWD() string { s, _ := os.Getwd(); return s }
@@ -88,47 +77,29 @@ func validate(c config.Config, root string) error {
 }
 func validateCmd() *cobra.Command {
 	return &cobra.Command{Use: "validate", Short: "Validate project and configuration", RunE: func(cmd *cobra.Command, args []string) error {
-		start := time.Now()
 		c, root, e := load()
 		if e != nil {
 			return e
 		}
-		buildlog.Info(buildlog.Root, "starting validate",
-			buildlog.F("project", c.Project.Name),
-			buildlog.F("root", root))
 		if e = validate(c, root); e != nil {
 			return e
 		}
-		buildlog.Info(buildlog.Root, "validate complete",
-			buildlog.F("status", "success"),
-			buildlog.F("project", c.Project.Name),
-			buildlog.F("main", c.Project.Main),
-			buildlog.F("duration", time.Since(start)))
+		fmt.Printf("Project %s: configuration OK\n", c.Project.Name)
 		return nil
 	}}
 }
 func infoCmd() *cobra.Command {
 	return &cobra.Command{Use: "info", Short: "Show project and Go environment", RunE: func(cmd *cobra.Command, args []string) error {
-		start := time.Now()
 		c, root, e := load()
 		if e != nil {
 			return e
 		}
-		buildlog.Info(buildlog.Root, "starting info",
-			buildlog.F("project", c.Project.Name),
-			buildlog.F("root", root))
-		buildlog.Info(buildlog.Root, "info complete",
-			buildlog.F("status", "success"),
-			buildlog.F("project", c.Project.Name),
-			buildlog.F("root", root),
-			buildlog.F("main", c.Project.Main),
-			buildlog.F("duration", time.Since(start)))
+		fmt.Printf("Project: %s\nRoot: %s\nMain: %s\n", c.Project.Name, root, c.Project.Main)
 		return nil
 	}}
 }
 func cleanCmd() *cobra.Command {
 	return &cobra.Command{Use: "clean", Short: "Remove build output", RunE: func(cmd *cobra.Command, args []string) error {
-		start := time.Now()
 		c, root, e := load()
 		if e != nil {
 			return e
@@ -141,14 +112,6 @@ func cleanCmd() *cobra.Command {
 		if rel == "." || rel == ".." || filepath.IsAbs(rel) || len(rel) >= 3 && rel[:3] == ".."+string(filepath.Separator) {
 			return fmt.Errorf("refusing to clean unsafe output path %q", target)
 		}
-		buildlog.Info(buildlog.Root, "starting clean", buildlog.F("target", target))
-		if e = os.RemoveAll(target); e != nil {
-			return e
-		}
-		buildlog.Info(buildlog.Root, "clean complete",
-			buildlog.F("status", "success"),
-			buildlog.F("target", target),
-			buildlog.F("duration", time.Since(start)))
-		return nil
+		return os.RemoveAll(target)
 	}}
 }

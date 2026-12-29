@@ -7,7 +7,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nor236/gomvn/internal/buildlog"
 	"github.com/nor236/gomvn/internal/config"
 )
 
@@ -42,9 +41,6 @@ func RunTargets(ctx context.Context, targets []config.Target, parallel int, fn T
 	if workers > len(targets) {
 		workers = len(targets)
 	}
-	buildlog.Info(buildlog.Stage, "building targets",
-		buildlog.F("targets", len(targets)),
-		buildlog.F("parallel", workers))
 	for w := 0; w < workers; w++ {
 		wg.Add(1)
 		go func() {
@@ -57,16 +53,8 @@ func RunTargets(ctx context.Context, targets []config.Target, parallel int, fn T
 				if err != nil {
 					result.Status = "failed"
 					result.Error = err.Error()
-					buildlog.Error(buildlog.Detail, "target failed",
-						buildlog.F("target", target.String()),
-						buildlog.F("duration", result.Duration),
-						buildlog.F("error", err))
 				} else {
 					result.Status = "success"
-					buildlog.Info(buildlog.Detail, "target built",
-						buildlog.F("target", target.String()),
-						buildlog.F("duration", result.Duration),
-						buildlog.F("output", output))
 				}
 				results[i] = result
 			}
@@ -98,13 +86,7 @@ sendLoop:
 	}
 	if len(failures) > 0 {
 		sort.Strings(failures)
-		buildlog.Error(buildlog.Stage, "targets finished",
-			buildlog.F("status", "failed"),
-			buildlog.F("failures", len(failures)))
 		return results, fmt.Errorf("build failed: %v", failures)
 	}
-	buildlog.Info(buildlog.Stage, "targets finished",
-		buildlog.F("status", "success"),
-		buildlog.F("targets", len(targets)))
 	return results, nil
 }

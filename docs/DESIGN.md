@@ -1,8 +1,8 @@
-# gomvnV1.0 Technical Design
+# gomvn V1.0 Technical Design
 
 ## Scope
 
-gomvnstandardizes local Go project validation, compilation, tests, packaging and release metadata. It delegates compilation and module resolution to the official Go toolchain and uses Git CLI for repository metadata.
+gomvn standardizes local Go project validation, compilation, tests, packaging and release metadata. It delegates compilation and module resolution to the official Go toolchain and uses Git CLI for repository metadata.
 
 ## Architecture
 
@@ -57,7 +57,7 @@ Parallel build configuration is reserved but sequential execution is used in the
 
 ### 构建报告
 
-`gomvnbuild --report dist/build-report.json` 可输出机器可读 JSON，包含目标平台、状态、产物路径、耗时和错误。报告适合作为 CI Job Artifact 或后续 Agent 工具调用结果。
+`gomvn build --report dist/build-report.json` 可输出机器可读 JSON，包含目标平台、状态、产物路径、耗时和错误。报告适合作为 CI Job Artifact 或后续 Agent 工具调用结果。
 
 ### 安全与可靠性
 
@@ -82,20 +82,27 @@ Parallel build configuration is reserved but sequential execution is used in the
 
 Lifecycle hooks are declarative command invocations (command + args), executed without a shell. This avoids shell interpolation surprises and keeps behavior consistent across supported operating systems. Hook execution is sequential and stops on the first failure. Optional timeout and project-relative working directory are supported. Hooks are intentionally not a general plugin runtime: they cannot mutate gomvn's in-memory pipeline or register new lifecycle phases.
 
-`gomvnverify` reads `manifest.json`, rejects artifact paths escaping the configured output directory, recomputes SHA256 and compares each digest. This is integrity verification, not authenticity verification; signed manifests and artifact provenance attestations remain future work.
+`gomvn verify` reads `manifest.json`, rejects artifact paths escaping the configured output directory, recomputes SHA256 and compares each digest. This is integrity verification, not authenticity verification; signed manifests and artifact provenance attestations remain future work.
 
 
 ## V1.2 Hooks and verification
 
 Lifecycle hooks are declarative command invocations (command + args), executed without a shell. Hook execution is sequential and stops on the first failure. Optional timeout and project-relative working directory are supported. Hooks are intentionally not a general plugin runtime.
 
-`gomvnverify` reads `manifest.json`, rejects artifact paths escaping the configured output directory, recomputes SHA256 and compares each digest. This is integrity verification, not authenticity verification; signed manifests and artifact provenance attestations remain future work.
+`gomvn verify` reads `manifest.json`, rejects artifact paths escaping the configured output directory, recomputes SHA256 and compares each digest. This is integrity verification, not authenticity verification; signed manifests and artifact provenance attestations remain future work.
 
 ## V1.3 workspace behavior
 
-gomvndelegates workspace/module resolution to the installed Go toolchain (`go list -m -json all`). Only entries marked `Main` are workspace build targets. `build --all-modules` and `test --all-modules` execute each main module independently from its module directory; ordinary commands retain the single-project behavior. `deps` exports the resolved module graph without changing `go.mod` or `go.sum`. Dependency upgrades and cache invalidation policy remain delegated to Go in this release; gomvndoes not maintain a competing dependency or compiler cache.
+gomvn delegates workspace/module resolution to the installed Go toolchain (`go list -m -json all`). Only entries marked `Main` are workspace build targets. `build --all-modules` and `test --all-modules` execute each main module independently from its module directory; ordinary commands retain the single-project behavior. `deps` exports the resolved module graph without changing `go.mod` or `go.sum`. Dependency upgrades and cache invalidation policy remain delegated to Go in this release; gomvn does not maintain a competing dependency or compiler cache.
 
 
 ## V1.4 Workspace lifecycle
 
 V1.4 extends the explicit `--all-modules` mode to package and release. Main modules discovered from `go list -m -json all` are processed sequentially. Each module is built from its own directory, then packaged into the workspace-level package output with a module-qualified archive name. The release manifest records the originating module for every artifact. Sequential execution is intentional for predictable failure semantics and to avoid output collisions; module-level parallelism can be introduced later with isolated output directories.
+
+
+## V1.6 Resource pipeline
+
+Package assembly uses a staging pipeline: resolve resource rules -> include/exclude -> source/target mapping -> optional text filtering -> permission-preserving copy -> archive. Directory mappings preserve relative paths; file mappings support rename by setting a different target filename. Staging files are temporary and cleaned after archive creation. Symlink resources are skipped/rejected to prevent packaging content outside the project root. Duplicate archive destinations and traversal paths fail fast.
+
+Filtering uses configurable delimiters (default `${` and `}`), built-in project/Git/Go/target variables, and user-defined `package.variables`. Filtering is opt-in per resource or globally; it never edits source files.

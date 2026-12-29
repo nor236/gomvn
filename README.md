@@ -10,37 +10,37 @@ A lightweight, configuration-driven Go build and release CLI.
 ## Install from source
 
 ```bash
-go install github.com/nor236/gomvn /cmd/gomvn @latest
+go install github.com/nor236/gomvn/cmd/gomvn@latest
 ```
 
 For local development:
 
 ```bash
 go mod tidy
-go run ./cmd/gomvn  init
-go run ./cmd/gomvn  validate
-go run ./cmd/gomvn  build
+go run ./cmd/gomvn init
+go run ./cmd/gomvn validate
+go run ./cmd/gomvn build
 ```
 
 ## Commands
 
 ```text
-gomvn  init
-gomvn  validate
-gomvn  info
-gomvn  build [--all | --os linux --arch amd64]
-gomvn  test [--race] [--coverage]
-gomvn  package
-gomvn  release [--snapshot] [--version 1.2.3]
-gomvn  verify
-gomvn  clean
+gomvn init
+gomvn validate
+gomvn info
+gomvn build [--all | --os linux --arch amd64]
+gomvn test [--race] [--coverage]
+gomvn package
+gomvn release [--snapshot] [--version 1.2.3]
+gomvn verify
+gomvn clean
 ```
 
 `build` compiles the configured target(s). `package` builds and creates configured archives. `release` runs tests (when enabled), builds, packages, computes SHA256 checksums and writes `manifest.json` and `checksums.txt`.
 
 ## Configuration
 
-See `gomvn .example.yml`. Copy it to `gomvn .yml` and adjust `project.main` and `metadata.package`/variable names to match your project.
+See `gomvn.example.yml`. Copy it to `gomvn.yml` and adjust `project.main` and `metadata.package`/variable names to match your project.
 
 ## Version injection
 
@@ -171,15 +171,44 @@ gomvn --profile test test
 gomvn --profile prod release --all-modules
 ```
 
-Enable the task cache in `gomvn .yml`:
+Enable the task cache in `gomvn.yml`:
 
 ```yaml
 cache:
   enabled: true
 ```
 
-gomvn stores task fingerprints in `.gomvn /cache`. A cached executable is reused only when the fingerprint and output both match. The fingerprint covers relevant Go source files, module/workspace manifests, the Go toolchain version, build arguments and target environment. Go's own compiler/module caches remain managed by the Go toolchain.
+gomvn stores task fingerprints in `.gomvn/cache`. A cached executable is reused only when the fingerprint and output both match. The fingerprint covers relevant Go source files, module/workspace manifests, the Go toolchain version, build arguments and target environment. Go's own compiler/module caches remain managed by the Go toolchain.
 
 Workspace modules are classified by the entry package name. `package main` modules produce executable artifacts; library modules are skipped by executable build/package steps and remain included in tests.
 
 Profiles currently overlay the complete `build` and `test` sections. Define all desired values within each profile rather than expecting field-by-field deep merge.
+
+
+## V1.6 Resource Mapping and Filtering
+
+`package.resources` maps files/directories into the archive without modifying source files. A file source maps to the exact `target` filename; a directory source maps to a target directory and preserves its relative tree. `includes` and `excludes` are evaluated relative to the source directory. Legacy `package.include` remains supported.
+
+```yaml
+package:
+  resources:
+    - source: configs
+      target: etc/my-service
+      includes: ["**/*.yaml", "**/*.yml"]
+      excludes: ["local.*"]
+      filtering: true
+    - source: scripts/start.sh
+      target: bin/start-my-service
+    - source: LICENSE
+      target: LEGAL.txt
+  filtering:
+    enabled: true
+    failOnMissing: true
+    beginToken: "${"
+    endToken: "}"
+  variables:
+    deploy.profile: prod
+    service.port: "8080"
+```
+
+Filtering replaces `${key}` placeholders only for selected text resources. Built-ins include `project.name`, `project.version`, `module.name`, `git.commit`, `git.branch`, `build.goos`, `build.goarch`, `build.time`, and `go.version`; values under `package.variables` provide custom variables and override built-ins. If `failOnMissing` is true, an unresolved placeholder fails packaging. Filtering happens in a temporary staging directory; source files are never modified. Binary resources are not filtered unless explicitly selected with `filtering: true`.

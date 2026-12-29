@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/nor236/gomvn/internal/builder"
-	"github.com/nor236/gomvn/internal/buildlog"
 	"github.com/nor236/gomvn/internal/config"
 	"github.com/nor236/gomvn/internal/hooks"
 	"github.com/nor236/gomvn/internal/lifecycle"
@@ -14,6 +13,7 @@ import (
 	"github.com/nor236/gomvn/internal/vcs"
 	"github.com/spf13/cobra"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -24,7 +24,6 @@ func buildCmd() *cobra.Command {
 	var all, allModules bool
 	var targetOS, targetArch, version, reportPath string
 	c := &cobra.Command{Use: "build", Short: "Build the Go project", RunE: func(cmd *cobra.Command, args []string) error {
-		start := time.Now()
 		cfg, root, e := load()
 		if e != nil {
 			return e
@@ -48,16 +47,6 @@ func buildCmd() *cobra.Command {
 			targets = []config.Target{{OS: targetOS, Arch: targetArch}}
 		}
 		git := vcs.Detect(root, version, false)
-		mode := "single"
-		if allModules {
-			mode = "workspace"
-		}
-		buildlog.Info(buildlog.Root, "starting build",
-			buildlog.F("project", cfg.Project.Name),
-			buildlog.F("root", root),
-			buildlog.F("mode", mode),
-			buildlog.F("targets", len(targets)))
-		buildlog.Info(buildlog.Stage, "running pre-build hooks")
 		if _, e = hooks.Run(cmd.Context(), root, cfg.Hooks.PreBuild, cmd.OutOrStdout(), cmd.ErrOrStderr()); e != nil {
 			return e
 		}
@@ -66,7 +55,6 @@ func buildCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			buildlog.Info(buildlog.Stage, "workspace modules", buildlog.F("modules", len(modules)))
 			var failures []string
 			for _, module := range modules {
 				moduleType, typeErr := project.DetectType(module.Dir, cfg.Project.Main)
@@ -74,14 +62,9 @@ func buildCmd() *cobra.Command {
 					return typeErr
 				}
 				if moduleType == "library" {
-					buildlog.Info(buildlog.Stage, "skipping module",
-						buildlog.F("module", moduleName(module)),
-						buildlog.F("reason", "library"))
+					fmt.Fprintf(cmd.OutOrStdout(), "Skipped library module %s\n", module.Path)
 					continue
 				}
-				buildlog.Info(buildlog.Stage, "building module",
-					buildlog.F("module", moduleName(module)),
-					buildlog.F("targets", len(targets)))
 				moduleCfg := cfg
 				moduleCfg.Project.Name = moduleSlug(module)
 				if moduleCfg.Project.Main == "" {
@@ -89,32 +72,33 @@ func buildCmd() *cobra.Command {
 				}
 				b := builder.Builder{Root: module.Dir, Config: moduleCfg, Git: vcs.Detect(module.Dir, version, false), Verbose: verbose}
 				for _, target := range targets {
-					if _, err := b.Build(cmd.Context(), target); err != nil {
-						failures = append(failures, moduleName(module)+"/"+target.String()+": "+err.Error())
+					result, err := b.Build(cmd.Context(), target)
+					if err != nil {
+						failures = append(failures, module.Path+"/"+target.String()+": "+err.Error())
 						break
 					}
+					fmt.Fprintf(cmd.OutOrStdout(), "Built module %s: %s\n", module.Path, result.Binary)
 				}
 			}
 			if len(failures) > 0 {
 				return fmt.Errorf("workspace build failures: %s", strings.Join(failures, "; "))
 			}
-			buildlog.Info(buildlog.Stage, "running post-build hooks")
-			if _, e = hooks.Run(cmd.Context(), root, cfg.Hooks.PostBuild, cmd.OutOrStdout(), cmd.ErrOrStderr()); e != nil {
-				return e
-			}
-			buildlog.Info(buildlog.Root, "build complete",
-				buildlog.F("status", "success"),
-				buildlog.F("modules", len(modules)),
-				buildlog.F("duration", time.Since(start)))
-			return nil
+			_, e = hooks.Run(cmd.Context(), root, cfg.Hooks.PostBuild, cmd.OutOrStdout(), cmd.ErrOrStderr())
+			return e
 		}
 		b := builder.Builder{Root: root, Config: cfg, Git: git, Verbose: verbose}
 		results, runErr := lifecycle.RunTargets(cmd.Context(), targets, cfg.Build.Parallel, func(ctx context.Context, target config.Target) (string, error) {
 			result, err := b.Build(ctx, target)
 			return result.Binary, err
 		})
+		for _, result := range results {
+			if result.Status == "success" {
+				fmt.Fprintf(cmd.OutOrStdout(), "Built %s (%s) in %s\n", result.Output, result.Target.String(), result.Duration.Round(time.Millisecond))
+			} else {
+				fmt.Fprintf(cmd.ErrOrStderr(), "Failed %s: %s\n", result.Target.String(), result.Error)
+			}
+		}
 		if runErr == nil {
-			buildlog.Info(buildlog.Stage, "running post-build hooks")
 			if _, e = hooks.Run(cmd.Context(), root, cfg.Hooks.PostBuild, cmd.OutOrStdout(), cmd.ErrOrStderr()); e != nil {
 				return e
 			}
@@ -123,16 +107,8 @@ func buildCmd() *cobra.Command {
 			if err := writeBuildReport(root, reportPath, results); err != nil {
 				return err
 			}
-			buildlog.Info(buildlog.Stage, "build report written", buildlog.F("path", reportPath))
 		}
-		if runErr != nil {
-			return runErr
-		}
-		buildlog.Info(buildlog.Root, "build complete",
-			buildlog.F("status", "success"),
-			buildlog.F("targets", len(targets)),
-			buildlog.F("duration", time.Since(start)))
-		return nil
+		return runErr
 	}}
 	c.Flags().BoolVar(&all, "all", false, "build common OS/architecture matrix")
 	c.Flags().BoolVar(&allModules, "all-modules", false, "build every main module in go.work")
@@ -145,7 +121,6 @@ func buildCmd() *cobra.Command {
 func testCmd() *cobra.Command {
 	var race, coverage, allModules bool
 	c := &cobra.Command{Use: "test", Short: "Run Go tests", RunE: func(cmd *cobra.Command, args []string) error {
-		start := time.Now()
 		cfg, root, e := load()
 		if e != nil {
 			return e
@@ -153,33 +128,35 @@ func testCmd() *cobra.Command {
 		if !cfg.Test.Enabled && !cmd.Flags().Changed("force") {
 			return fmt.Errorf("tests disabled in configuration")
 		}
-		if race {
-			cfg.Test.Race = true
+		a := []string{"test", "./..."}
+		if race || cfg.Test.Race {
+			a = append(a, "-race")
 		}
-		if coverage {
-			cfg.Test.Coverage = true
+		if coverage || cfg.Test.Coverage {
+			a = append(a, "-coverprofile=coverage.out")
 		}
-		modules := []project.Module{{Path: ".", Dir: root, Main: true}}
 		if allModules {
-			modules, e = project.Modules(root)
-			if e != nil {
-				return e
+			modules, err := project.Modules(root)
+			if err != nil {
+				return err
 			}
+			for _, module := range modules {
+				fmt.Fprintf(cmd.OutOrStdout(), "Testing module %s\n", module.Path)
+				x := exec.CommandContext(cmd.Context(), "go", a...)
+				x.Dir = module.Dir
+				x.Stdout = cmd.OutOrStdout()
+				x.Stderr = cmd.ErrOrStderr()
+				if err = x.Run(); err != nil {
+					return fmt.Errorf("test module %s: %w", module.Path, err)
+				}
+			}
+			return nil
 		}
-		buildlog.Info(buildlog.Root, "starting test",
-			buildlog.F("project", cfg.Project.Name),
-			buildlog.F("root", root),
-			buildlog.F("modules", len(modules)),
-			buildlog.F("race", cfg.Test.Race),
-			buildlog.F("coverage", cfg.Test.Coverage))
-		if e = testWorkspace(cmd.Context(), modules, cfg, cmd.OutOrStdout(), cmd.ErrOrStderr()); e != nil {
-			return e
-		}
-		buildlog.Info(buildlog.Root, "test complete",
-			buildlog.F("status", "success"),
-			buildlog.F("modules", len(modules)),
-			buildlog.F("duration", time.Since(start)))
-		return nil
+		x := exec.CommandContext(cmd.Context(), "go", a...)
+		x.Dir = root
+		x.Stdout = cmd.OutOrStdout()
+		x.Stderr = cmd.ErrOrStderr()
+		return x.Run()
 	}}
 	c.Flags().BoolVar(&race, "race", false, "enable race detector")
 	c.Flags().BoolVar(&coverage, "coverage", false, "collect coverage")
@@ -194,7 +171,6 @@ func packageCmd() *cobra.Command {
 	return c
 }
 func runPackage(ctx context.Context, snapshot bool, override string, allModules bool) error {
-	start := time.Now()
 	cfg, root, e := load()
 	if e != nil {
 		return e
@@ -208,100 +184,55 @@ func runPackage(ctx context.Context, snapshot bool, override string, allModules 
 		}
 	}
 	git := vcs.Detect(root, override, snapshot)
+	if _, e = hooks.Run(ctx, root, cfg.Hooks.PrePackage, os.Stdout, os.Stderr); e != nil {
+		return e
+	}
 	targets := cfg.ResolveTargets()
 	if len(cfg.Build.GOOS) == 0 && len(cfg.Build.GOARCH) == 0 {
 		targets = []config.Target{{OS: mustOS(), Arch: mustArch()}}
-	}
-	mode := "single"
-	if allModules {
-		mode = "workspace"
-	}
-	buildlog.Info(buildlog.Root, "starting package",
-		buildlog.F("project", cfg.Project.Name),
-		buildlog.F("root", root),
-		buildlog.F("version", git.Version),
-		buildlog.F("mode", mode),
-		buildlog.F("targets", len(targets)),
-		buildlog.F("formats", len(cfg.Package.Formats)))
-	buildlog.Info(buildlog.Stage, "running pre-package hooks")
-	if _, e = hooks.Run(ctx, root, cfg.Hooks.PrePackage, os.Stdout, os.Stderr); e != nil {
-		return e
 	}
 	if allModules {
 		modules, err := project.Modules(root)
 		if err != nil {
 			return err
 		}
-		buildlog.Info(buildlog.Stage, "workspace modules", buildlog.F("modules", len(modules)))
 		built, err := buildWorkspace(ctx, cfg, modules, targets, git.Version, snapshot)
 		if err != nil {
 			return err
 		}
-		paths, err := packageWorkspace(root, cfg, modules, built, git.Version)
-		if err != nil {
+		if _, err = packageWorkspace(root, cfg, modules, built, git.Version); err != nil {
 			return err
 		}
-		buildlog.Info(buildlog.Stage, "running post-package hooks")
-		if _, err = hooks.Run(ctx, root, cfg.Hooks.PostPackage, os.Stdout, os.Stderr); err != nil {
-			return err
-		}
-		buildlog.Info(buildlog.Root, "package complete",
-			buildlog.F("status", "success"),
-			buildlog.F("modules", len(modules)),
-			buildlog.F("artifacts", len(paths)),
-			buildlog.F("duration", time.Since(start)))
-		return nil
+		_, err = hooks.Run(ctx, root, cfg.Hooks.PostPackage, os.Stdout, os.Stderr)
+		return err
 	}
 	b := builder.Builder{Root: root, Config: cfg, Git: git, Verbose: verbose}
-	files, e := packagerFiles(root, cfg)
-	if e != nil {
-		return e
-	}
-	artifacts := 0
 	for _, t := range targets {
 		r, e := b.Build(ctx, t)
 		if e != nil {
 			return e
 		}
+		vars := packageVariables(cfg, cfg.Project.Name, git.Version, git.Commit, git.Branch, t)
+		files, cleanup, prepErr := packager.PrepareResources(root, cfg.Package, vars)
+		if prepErr != nil {
+			return prepErr
+		}
 		for _, f := range cfg.Package.Formats {
-			ext := f
-			name := fmt.Sprintf("%s_%s_%s.%s", cfg.Project.Name, git.Version, t.String(), ext)
+			name := fmt.Sprintf("%s_%s_%s.%s", cfg.Project.Name, git.Version, t.String(), f)
 			dest := filepath.Join(root, cfg.Package.Output, name)
-			if e = packagerCreate(files, r.Binary, dest, f); e != nil {
-				buildlog.Error(buildlog.Stage, "archive failed",
-					buildlog.F("target", t.String()),
-					buildlog.F("format", f),
-					buildlog.F("path", dest),
-					buildlog.F("error", e))
+			if e = packager.Create(files, r.Binary, dest, f); e != nil {
+				cleanup()
 				return e
 			}
-			artifacts++
-			buildlog.Info(buildlog.Stage, "created archive",
-				buildlog.F("project", cfg.Project.Name),
-				buildlog.F("target", t.String()),
-				buildlog.F("format", f),
-				buildlog.F("path", dest))
+			fmt.Println("Packaged", dest)
 		}
+		cleanup()
 	}
-	buildlog.Info(buildlog.Stage, "running post-package hooks")
-	if _, e = hooks.Run(ctx, root, cfg.Hooks.PostPackage, os.Stdout, os.Stderr); e != nil {
-		return e
-	}
-	buildlog.Info(buildlog.Root, "package complete",
-		buildlog.F("status", "success"),
-		buildlog.F("targets", len(targets)),
-		buildlog.F("artifacts", artifacts),
-		buildlog.F("duration", time.Since(start)))
-	return nil
+	_, e = hooks.Run(ctx, root, cfg.Hooks.PostPackage, os.Stdout, os.Stderr)
+	return e
 }
 func mustOS() string   { return runtime.GOOS }
 func mustArch() string { return runtime.GOARCH }
-func packagerFiles(root string, c config.Config) ([]packager.File, error) {
-	return packager.Collect(root, c.Package.Include, c.Package.Exclude)
-}
-func packagerCreate(files []packager.File, binary, dest, format string) error {
-	return packager.Create(files, binary, dest, format)
-}
 
 func writeBuildReport(root, path string, results []lifecycle.TargetResult) error {
 	if !filepath.IsAbs(path) {
@@ -317,4 +248,17 @@ func writeBuildReport(root, path string, results []lifecycle.TargetResult) error
 		return err
 	}
 	return os.WriteFile(path, append(data, '\n'), 0644)
+}
+
+func packageVariables(cfg config.Config, projectName, version, commit, branch string, target config.Target) map[string]string {
+	vars := map[string]string{
+		"project.name": projectName, "project.version": version,
+		"git.commit": commit, "git.branch": branch,
+		"build.goos": target.OS, "build.goarch": target.Arch, "module.name": projectName, "go.version": runtime.Version(),
+		"build.time": time.Now().UTC().Format(time.RFC3339),
+	}
+	for k, v := range cfg.Package.Variables {
+		vars[k] = v
+	}
+	return vars
 }

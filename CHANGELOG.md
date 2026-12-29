@@ -4,7 +4,7 @@
 
 - Added bounded concurrent target execution with deterministic result ordering.
 - Added per-target status, duration and error reporting.
-- Added `gomvnbuild --report <path>` JSON build report.
+- Added `gomvn build --report <path>` JSON build report.
 - Merged GOOS/GOARCH/CGO_ENABLED into the child process environment without duplicate keys.
 - Added output-path validation and guarded `clean` against deleting project root/outside paths.
 - Hardened archive creation against traversal and duplicate entries.
@@ -17,14 +17,14 @@
 
 - Added declarative pre/post lifecycle hooks for build, package and release.
 - Hooks support argument arrays, project-relative working directories, environment overrides and timeouts; no shell is invoked.
-- Added `gomvnverify` to validate release artifacts against manifest SHA256 values.
+- Added `gomvn verify` to validate release artifacts against manifest SHA256 values.
 - Added integrity verification tests, including tampering and path traversal cases.
 - Propagated CLI cancellation context to package and release subprocesses.
 
 ## V1.3
-- Added Go workspace/main-module discovery via `gomvnmodules`.
+- Added Go workspace/main-module discovery via `gomvn modules`.
 - Added `build --all-modules` and `test --all-modules` for workspace builds.
-- Added `gomvndeps` to export the resolved Go module dependency/version graph as JSON.
+- Added `gomvn deps` to export the resolved Go module dependency/version graph as JSON.
 - Hardened lifecycle hook working-directory validation against symlink escapes.
 
 
@@ -40,3 +40,11 @@
 - Added opt-in task fingerprint cache under `.gomvn/cache`; fingerprints include source inputs, Go version, build arguments and target environment.
 - Added module entry-package classification; Workspace lifecycle skips library modules as executable artifacts.
 - Added cache fingerprint and record tests.
+
+
+## V1.6.0
+
+- Added explicit package resource rules for file and directory mapping, include/exclude patterns, and destination renaming.
+- Added build-time text filtering with built-in and custom variables.
+- Added temporary staging, duplicate destination detection, and traversal/symlink protections.
+- Preserved legacy `package.include` and `package.exclude` configuration.

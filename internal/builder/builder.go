@@ -3,7 +3,6 @@ package builder
 import (
 	"context"
 	"fmt"
-	"github.com/nor236/gomvn/internal/buildlog"
 	"github.com/nor236/gomvn/internal/config"
 	"github.com/nor236/gomvn/internal/vcs"
 	"os"
@@ -65,51 +64,26 @@ func (b Builder) Build(ctx context.Context, t config.Target) (Result, error) {
 		return Result{}, fpErr
 	}
 	if b.Config.Cache.Enabled && cacheHit(b.Root, out, fp) {
-		buildlog.Info(buildlog.Detail, "target cached",
-			buildlog.F("project", b.Config.Project.Name),
-			buildlog.F("target", t.String()),
-			buildlog.F("output", out))
 		return Result{Target: t, Binary: out, Cached: true}, nil
 	}
-	buildlog.Info(buildlog.Detail, "compiling target",
-		buildlog.F("project", b.Config.Project.Name),
-		buildlog.F("target", t.String()))
 	cmd := exec.CommandContext(ctx, "go", args...)
 	cmd.Dir = b.Root
 	cmd.Env = mergeEnv(os.Environ(), env)
 	start := time.Now()
 	if b.Verbose {
-		buildlog.Info(buildlog.Detail, "running command", buildlog.F("command", "go "+strings.Join(args, " ")))
+		fmt.Printf("+ go %s\n", strings.Join(args, " "))
 	}
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
-		buildlog.Error(buildlog.Detail, "target failed",
-			buildlog.F("project", b.Config.Project.Name),
-			buildlog.F("target", t.String()),
-			buildlog.F("duration", time.Since(start)),
-			buildlog.F("error", err))
 		return Result{}, fmt.Errorf("build %s: %w", t.String(), err)
 	}
 	if b.Config.Cache.Enabled {
 		if err := cacheStore(b.Root, out, fp); err != nil {
-			buildlog.Error(buildlog.Detail, "cache store failed",
-				buildlog.F("project", b.Config.Project.Name),
-				buildlog.F("target", t.String()),
-				buildlog.F("error", err))
 			return Result{}, err
 		}
-		buildlog.Info(buildlog.Detail, "cache stored",
-			buildlog.F("project", b.Config.Project.Name),
-			buildlog.F("target", t.String()))
 	}
-	elapsed := time.Since(start)
-	buildlog.Info(buildlog.Detail, "target built",
-		buildlog.F("project", b.Config.Project.Name),
-		buildlog.F("target", t.String()),
-		buildlog.F("duration", elapsed),
-		buildlog.F("output", out))
-	return Result{Target: t, Binary: out, Duration: elapsed}, nil
+	return Result{Target: t, Binary: out, Duration: time.Since(start)}, nil
 }
 
 // mergeEnv replaces existing keys instead of appending duplicate environment entries.

@@ -69,10 +69,31 @@ type Test struct {
 	Coverage bool `yaml:"coverage"`
 }
 type Package struct {
-	Output  string   `yaml:"output"`
-	Formats []string `yaml:"formats"`
-	Include []string `yaml:"include"`
-	Exclude []string `yaml:"exclude"`
+	Output    string            `yaml:"output"`
+	Formats   []string          `yaml:"formats"`
+	Include   []string          `yaml:"include"` // legacy root-relative include patterns
+	Exclude   []string          `yaml:"exclude"`
+	Resources []Resource        `yaml:"resources"`
+	Filtering Filtering         `yaml:"filtering"`
+	Variables map[string]string `yaml:"variables"`
+}
+
+// Resource maps a source file/directory into the package staging tree.
+// For a file, target is the destination filename; for a directory, target is
+// the destination directory and relative paths are preserved.
+type Resource struct {
+	Source    string   `yaml:"source"`
+	Target    string   `yaml:"target"`
+	Includes  []string `yaml:"includes"`
+	Excludes  []string `yaml:"excludes"`
+	Filtering bool     `yaml:"filtering"`
+}
+
+type Filtering struct {
+	Enabled       bool   `yaml:"enabled"`
+	FailOnMissing bool   `yaml:"failOnMissing"`
+	BeginToken    string `yaml:"beginToken"`
+	EndToken      string `yaml:"endToken"`
 }
 type Release struct {
 	Enabled  bool   `yaml:"enabled"`
@@ -130,6 +151,20 @@ func (c Config) Validate() error {
 	if c.Build.CGO != 0 && c.Build.CGO != 1 {
 		return errors.New("build.cgo must be 0 or 1")
 	}
+	for i, r := range c.Package.Resources {
+		if strings.TrimSpace(r.Source) == "" || strings.TrimSpace(r.Target) == "" {
+			return fmt.Errorf("package.resources[%d] requires source and target", i)
+		}
+		for field, value := range map[string]string{"source": r.Source, "target": r.Target} {
+			clean := filepath.Clean(value)
+			if filepath.IsAbs(value) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+				return fmt.Errorf("package.resources[%d].%s must stay inside project/package", i, field)
+			}
+		}
+	}
+	if c.Package.Filtering.BeginToken != "" && c.Package.Filtering.EndToken != "" && c.Package.Filtering.BeginToken == c.Package.Filtering.EndToken {
+		return errors.New("package.filtering beginToken and endToken must differ")
+	}
 	for _, f := range c.Package.Formats {
 		if f != "zip" && f != "tar.gz" {
 			return fmt.Errorf("unsupported package format %q", f)
@@ -165,6 +200,12 @@ func (c *Config) ApplyDefaults() {
 	}
 	if len(c.Package.Formats) == 0 {
 		c.Package.Formats = d.Package.Formats
+	}
+	if c.Package.Filtering.BeginToken == "" {
+		c.Package.Filtering.BeginToken = "${"
+	}
+	if c.Package.Filtering.EndToken == "" {
+		c.Package.Filtering.EndToken = "}"
 	}
 	if c.Metadata.Version == "" {
 		c.Metadata.Version = d.Metadata.Version

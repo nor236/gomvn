@@ -1,0 +1,28 @@
+version: 1
+project:
+  name: gomvn
+  type: binary
+  main: ./cmd/gomvn
+build:
+  output: dist/bin
+  goos: [linux, windows]
+  goarch: [amd64]
+  cgo: 0
+  parallel: 2
+test:
+  enabled: true
+package:
+  output: dist
+  formats: [tar.gz, zip]
+  include: [configs/**, scripts/**, README.md]
+release:
+  enabled: true
+  version: auto
+  checksum: sha256
+  manifest: true
+metadata:
+  package: main
+  version: Version
+  commit: Commit
+  branch: Branch
+  buildTime: BuildTime
