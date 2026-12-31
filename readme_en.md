@@ -20,7 +20,7 @@ go install github.com/nor236/gomvn/cmd/gomvn@latest
 Install a specific version or commit:
 
 ```bash
-go install github.com/nor236/gomvn/cmd/gomvn@v1.2.3
+go install github.com/nor236/gomvn/cmd/gomvn@v1.0.0
 go install github.com/nor236/gomvn/cmd/gomvn@<commit-hash>
 ```
 
