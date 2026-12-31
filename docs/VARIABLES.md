@@ -370,4 +370,5 @@ gomvn release --version 1.2.3
 ## 相关文档
 
 - [配置说明](CONFIGURATION.md)
+- [生命周期钩子](HOOKS.md)
 - 仓库根目录的 `gomvn.example.yml`

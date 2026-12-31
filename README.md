@@ -79,11 +79,11 @@ gomvn verify
 gomvn clean
 ```
 
-`build` 编译配置的目标。`package` 构建并创建配置的归档包。`release` 运行测试（启用时）、构建、打包、计算 SHA256 校验和并写入 `manifest.json` 与 `checksums.txt`。
+`build` 编译配置的目标。`package` 构建并创建配置的归档包，依次执行完整的 build 生命周期和 package 生命周期：`preBuild` → 编译 → `postBuild` → `prePackage` → 打包 → `postPackage`。`release` 运行测试（启用时），再执行 build 与 package 生命周期、计算 SHA256 校验和并写入 `manifest.json` 与 `checksums.txt`。
 
 ## 配置
 
-参见 `gomvn.example.yml`。将其复制为 `gomvn.yml`，并根据项目调整 `project.main` 与 `metadata.package`/变量名。完整配置说明见 [docs/CONFIGURATION.md](docs/CONFIGURATION.md)，构建期变量说明见 [docs/VARIABLES.md](docs/VARIABLES.md)，`name_template` 的变量与规则见 [docs/NAME_TEMPLATE.md](docs/NAME_TEMPLATE.md)。
+参见 `gomvn.example.yml`。将其复制为 `gomvn.yml`，并根据项目调整 `project.main` 与 `metadata.package`/变量名。完整配置说明见 [docs/CONFIGURATION.md](docs/CONFIGURATION.md)，构建期变量说明见 [docs/VARIABLES.md](docs/VARIABLES.md)，`name_template` 的变量与规则见 [docs/NAME_TEMPLATE.md](docs/NAME_TEMPLATE.md)，生命周期钩子说明见 [docs/HOOKS.md](docs/HOOKS.md)。
 
 `package.name_template` 支持 Go 模板字段（`{{ .ProjectName }}`、`.Profile`）、通过 `.Vars` 访问完整构建期变量表（`{{ index .Vars "project.name" }}`），以及所有内置与已配置变量的 `${variable}` 占位符（`${project.name}_${project.version}_${build.goos}_${build.goarch}_${profile.name}`）。`${profile.name}` 是当前 `--profile` 名称，未指定时为 `dev`。
 
@@ -132,7 +132,7 @@ gomvn build --all --report dist/build-report.json
 
 ### 生命周期钩子与制品校验（V1.2）
 
-钩子是可选的，在配置的生命周期节点按顺序执行。每个钩子由一个可执行程序及其参数数组组成；gomvn 不调用 shell，因此有意不支持 shell 展开和管道。钩子的工作目录必须位于项目根目录内。可配置超时，例如 `2m`。
+钩子是可选的，在配置的生命周期节点按顺序执行。每个钩子由一个可执行程序及其参数数组组成；gomvn 不调用 shell，因此有意不支持 shell 展开和管道。钩子的工作目录必须位于项目根目录内。可配置超时，例如 `2m`。生命周期顺序：`build` 为 `preBuild` → 编译 → `postBuild`；`package` 为 `preBuild` → 编译 → `postBuild` → `prePackage` → 打包 → `postPackage`；`release` 为 `preRelease` → 测试（启用时）→ `preBuild` → 编译 → `postBuild` → `prePackage` → 打包 → `postPackage` → `postRelease`。
 
 ```yaml
 hooks:
@@ -153,7 +153,7 @@ hooks:
 
 ### 生命周期钩子与制品校验（V1.2）
 
-钩子是可选的，在配置的生命周期节点按顺序执行。每个钩子由一个可执行程序及其参数数组组成；gomvn 不调用 shell，因此有意不支持 shell 展开和管道。钩子的工作目录必须位于项目根目录内。可配置超时，例如 `2m`。
+钩子是可选的，在配置的生命周期节点按顺序执行。每个钩子由一个可执行程序及其参数数组组成；gomvn 不调用 shell，因此有意不支持 shell 展开和管道。钩子的工作目录必须位于项目根目录内。可配置超时，例如 `2m`。生命周期顺序：`build` 为 `preBuild` → 编译 → `postBuild`；`package` 为 `preBuild` → 编译 → `postBuild` → `prePackage` → 打包 → `postPackage`；`release` 为 `preRelease` → 测试（启用时）→ `preBuild` → 编译 → `postBuild` → `prePackage` → 打包 → `postPackage` → `postRelease`。
 
 ```yaml
 hooks:

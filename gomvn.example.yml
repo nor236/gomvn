@@ -84,6 +84,9 @@ metadata:
 
 # Optional lifecycle hooks. Commands are executed directly (not through a shell).
 # command/args/dir/env values support base build-time ${variable} expansion.
+# Lifecycle: build = preBuild -> compile -> postBuild;
+# package = preBuild -> compile -> postBuild -> prePackage -> package -> postPackage;
+# release adds preRelease and tests before preBuild, then postRelease after packaging/manifest.
 hooks:
   preBuild:
     - name: generate-code

@@ -79,11 +79,11 @@ gomvn verify
 gomvn clean
 ```
 
-`build` compiles the configured target(s). `package` builds and creates configured archives. `release` runs tests (when enabled), builds, packages, computes SHA256 checksums and writes `manifest.json` and `checksums.txt`.
+`build` compiles the configured target(s). `package` builds and creates configured archives, running the full build lifecycle and package lifecycle in order: `preBuild` → compile → `postBuild` → `prePackage` → package → `postPackage`. `release` runs tests (when enabled), then the build and package lifecycles, computes SHA256 checksums and writes `manifest.json` and `checksums.txt`.
 
 ## Configuration
 
-See `gomvn.example.yml`. Copy it to `gomvn.yml` and adjust `project.main` and `metadata.package`/variable names to match your project. See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for the complete configuration reference, [docs/VARIABLES.md](docs/VARIABLES.md) for build-time variables, and [docs/NAME_TEMPLATE.md](docs/NAME_TEMPLATE.md) for `name_template` variables and rules.
+See `gomvn.example.yml`. Copy it to `gomvn.yml` and adjust `project.main` and `metadata.package`/variable names to match your project. See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for the complete configuration reference, [docs/VARIABLES.md](docs/VARIABLES.md) for build-time variables, [docs/NAME_TEMPLATE.md](docs/NAME_TEMPLATE.md) for `name_template` variables and rules, and [docs/HOOKS.md](docs/HOOKS.md) for lifecycle hook configuration.
 
 `package.name_template` supports Go template fields (`{{ .ProjectName }}`, `.Profile`), the full build-time variable table via `.Vars` (`{{ index .Vars "project.name" }}`), and `${variable}` placeholders for all built-in and configured variables (`${project.name}_${project.version}_${build.goos}_${build.goarch}_${profile.name}`). `${profile.name}` is the active `--profile` name, or `dev` when none is selected.
 
@@ -132,7 +132,7 @@ gomvn build --all --report dist/build-report.json
 
 ### Lifecycle hooks and artifact verification (V1.2)
 
-Hooks are optional and run sequentially at the configured lifecycle boundary. A hook is an executable plus an argument array; gomvn does not invoke a shell, so shell expansion and pipelines are intentionally not supported. Hook working directories must remain inside the project root. A timeout such as `2m` can be configured.
+Hooks are optional and run sequentially at the configured lifecycle boundary. A hook is an executable plus an argument array; gomvn does not invoke a shell, so shell expansion and pipelines are intentionally not supported. Hook working directories must remain inside the project root. A timeout such as `2m` can be configured. Lifecycle order: `build` runs `preBuild` → compile → `postBuild`; `package` runs `preBuild` → compile → `postBuild` → `prePackage` → package → `postPackage`; `release` runs `preRelease` → tests (when enabled) → `preBuild` → compile → `postBuild` → `prePackage` → package → `postPackage` → `postRelease`.
 
 ```yaml
 hooks:
@@ -153,7 +153,7 @@ After a release manifest has been generated, run `gomvn verify` to recalculate S
 
 ### Lifecycle hooks and artifact verification (V1.2)
 
-Hooks are optional and run sequentially at the configured lifecycle boundary. A hook is an executable plus an argument array; gomvn does not invoke a shell, so shell expansion and pipelines are intentionally not supported. Hook working directories must remain inside the project root. A timeout such as `2m` can be configured.
+Hooks are optional and run sequentially at the configured lifecycle boundary. A hook is an executable plus an argument array; gomvn does not invoke a shell, so shell expansion and pipelines are intentionally not supported. Hook working directories must remain inside the project root. A timeout such as `2m` can be configured. Lifecycle order: `build` runs `preBuild` → compile → `postBuild`; `package` runs `preBuild` → compile → `postBuild` → `prePackage` → package → `postPackage`; `release` runs `preRelease` → tests (when enabled) → `preBuild` → compile → `postBuild` → `prePackage` → package → `postPackage` → `postRelease`.
 
 ```yaml
 hooks:

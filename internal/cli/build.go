@@ -317,9 +317,9 @@ func runPackage(ctx context.Context, snapshot bool, override string, allModules 
 	log.Info("package", "starting", startFields)
 	stage := log.WithIndent(1)
 	detail := log.WithIndent(2)
-	if len(cfg.Hooks.PrePackage) > 0 {
-		stage.Info("package", "running pre-package hooks", nil)
-		if _, e = hooks.RunLoggedWithVars(ctx, root, cfg.Hooks.PrePackage, hookVars, out, errOut, detail); e != nil {
+	if len(cfg.Hooks.PreBuild) > 0 {
+		stage.Info("package", "running pre-build hooks", nil)
+		if _, e = hooks.RunLoggedWithVars(ctx, root, cfg.Hooks.PreBuild, hookVars, out, errOut, detail); e != nil {
 			return e
 		}
 	}
@@ -332,6 +332,18 @@ func runPackage(ctx context.Context, snapshot bool, override string, allModules 
 		built, err := buildWorkspace(ctx, cfg, modules, targets, git.Version, snapshot, detail)
 		if err != nil {
 			return err
+		}
+		if len(cfg.Hooks.PostBuild) > 0 {
+			stage.Info("package", "running post-build hooks", nil)
+			if _, err = hooks.RunLoggedWithVars(ctx, root, cfg.Hooks.PostBuild, hookVars, out, errOut, detail); err != nil {
+				return err
+			}
+		}
+		if len(cfg.Hooks.PrePackage) > 0 {
+			stage.Info("package", "running pre-package hooks", nil)
+			if _, err = hooks.RunLoggedWithVars(ctx, root, cfg.Hooks.PrePackage, hookVars, out, errOut, detail); err != nil {
+				return err
+			}
 		}
 		stage.Info("package", "packaging workspace artifacts", nil)
 		packaged, err := packageWorkspace(root, cfg, modules, built, git.Version, detail)
@@ -359,17 +371,40 @@ func runPackage(ctx context.Context, snapshot bool, override string, allModules 
 		},
 	}
 	stage.Info("package", "building targets", map[string]interface{}{"targets": len(targets)})
+	type builtTarget struct {
+		target config.Target
+		result builder.Result
+	}
+	buildResults := make([]builtTarget, 0, len(targets))
+	for _, t := range targets {
+		r, e := b.Build(ctx, t)
+		if e != nil {
+			return e
+		}
+		buildResults = append(buildResults, builtTarget{target: t, result: r})
+	}
+	if len(cfg.Hooks.PostBuild) > 0 {
+		stage.Info("package", "running post-build hooks", nil)
+		if _, e = hooks.RunLoggedWithVars(ctx, root, cfg.Hooks.PostBuild, hookVars, out, errOut, detail); e != nil {
+			return e
+		}
+	}
+	if len(cfg.Hooks.PrePackage) > 0 {
+		stage.Info("package", "running pre-package hooks", nil)
+		if _, e = hooks.RunLoggedWithVars(ctx, root, cfg.Hooks.PrePackage, hookVars, out, errOut, detail); e != nil {
+			return e
+		}
+	}
+	stage.Info("package", "packaging targets", map[string]interface{}{"targets": len(buildResults)})
 	namer := archivename.New(cfg.Package.NameTemplate)
 	modulePath := project.ModulePath(root)
 	if modulePath == "" {
 		modulePath = cfg.Project.Name
 	}
 	artifacts := 0
-	for _, t := range targets {
-		r, e := b.Build(ctx, t)
-		if e != nil {
-			return e
-		}
+	for _, built := range buildResults {
+		t := built.target
+		r := built.result
 		vars := packageVariables(cfg, cfg.Project.Name, activeProfileName(), git.Version, git.Commit, git.Branch, t)
 		files, cleanup, prepErr := packager.PrepareResources(root, cfg.Package, vars, detail)
 		if prepErr != nil {
