@@ -75,7 +75,7 @@ func excluded(p string, patterns []string) bool {
 	return false
 }
 func Create(srcFiles []File, binary, dest, format string) error {
-	if format != "zip" && format != "tar.gz" {
+	if format != "zip" && format != "tar.gz" && format != "run" {
 		return fmt.Errorf("unsupported archive format %q", format)
 	}
 	if err := os.MkdirAll(filepath.Dir(dest), 0755); err != nil {
@@ -101,38 +101,25 @@ func Create(srcFiles []File, binary, dest, format string) error {
 		}
 		seen[name] = true
 	}
-	if format == "zip" {
-		z := zip.NewWriter(tmp)
-		for _, item := range all {
-			if err = addZip(z, item); err != nil {
-				_ = z.Close()
-				_ = tmp.Close()
-				return err
-			}
-		}
-		if err = z.Close(); err != nil {
+	switch format {
+	case "zip":
+		if err = writeZip(tmp, all); err != nil {
 			_ = tmp.Close()
-			return fmt.Errorf("close zip: %w", err)
+			return err
 		}
-	} else {
-		gz := gzip.NewWriter(tmp)
-		tarWriter := tar.NewWriter(gz)
-		for _, item := range all {
-			if err = addTar(tarWriter, item); err != nil {
-				_ = tarWriter.Close()
-				_ = gz.Close()
-				_ = tmp.Close()
-				return err
-			}
-		}
-		if err = tarWriter.Close(); err != nil {
-			_ = gz.Close()
+	case "tar.gz":
+		if err = writeTarGz(tmp, all); err != nil {
 			_ = tmp.Close()
-			return fmt.Errorf("close tar: %w", err)
+			return err
 		}
-		if err = gz.Close(); err != nil {
+	case "run":
+		if _, err = io.WriteString(tmp, RunScript(filepath.Base(binary))); err != nil {
 			_ = tmp.Close()
-			return fmt.Errorf("close gzip: %w", err)
+			return err
+		}
+		if err = writeTarGz(tmp, all); err != nil {
+			_ = tmp.Close()
+			return err
 		}
 	}
 	if err = tmp.Sync(); err != nil {
@@ -142,10 +129,100 @@ func Create(srcFiles []File, binary, dest, format string) error {
 	if err = tmp.Close(); err != nil {
 		return err
 	}
+	if format == "run" {
+		if err = os.Chmod(tmpName, 0755); err != nil {
+			return err
+		}
+	}
 	if err = os.Rename(tmpName, dest); err != nil {
 		return err
 	}
 	return nil
+}
+
+func writeZip(w io.Writer, all []File) error {
+	z := zip.NewWriter(w)
+	for _, item := range all {
+		if err := addZip(z, item); err != nil {
+			_ = z.Close()
+			return err
+		}
+	}
+	if err := z.Close(); err != nil {
+		return fmt.Errorf("close zip: %w", err)
+	}
+	return nil
+}
+
+func writeTarGz(w io.Writer, all []File) error {
+	gz := gzip.NewWriter(w)
+	tw := tar.NewWriter(gz)
+	for _, item := range all {
+		if err := addTar(tw, item); err != nil {
+			_ = tw.Close()
+			_ = gz.Close()
+			return err
+		}
+	}
+	if err := tw.Close(); err != nil {
+		_ = gz.Close()
+		return fmt.Errorf("close tar: %w", err)
+	}
+	if err := gz.Close(); err != nil {
+		return fmt.Errorf("close gzip: %w", err)
+	}
+	return nil
+}
+
+const runArchiveMarker = "__ARCHIVE_BELOW__"
+
+const runScriptTemplate = `#!/usr/bin/env sh
+set -u
+
+SELF="$0"
+case "$SELF" in
+  */*) ;;
+  *) SELF="$(command -v "$SELF" 2>/dev/null || printf '%s' "$SELF")" ;;
+esac
+
+ARCHIVE_LINE="$(awk '/^__ARCHIVE_BELOW__$/ { print NR + 1; exit 0; }' "$SELF")"
+if [ -z "$ARCHIVE_LINE" ]; then
+  echo "gomvn self-extract: archive marker not found" >&2
+  exit 1
+fi
+
+EXTRACT_DIR="$(mktemp -d "${TMPDIR:-/tmp}/gomvn-run.XXXXXX")" || exit 1
+cleanup() {
+  rm -rf "$EXTRACT_DIR"
+}
+trap cleanup 0
+
+if ! tail -n "+$ARCHIVE_LINE" "$SELF" | tar -xz -C "$EXTRACT_DIR"; then
+  echo "gomvn self-extract: failed to extract archive" >&2
+  exit 1
+fi
+
+APP_BINARY={{BINARY}}
+if [ ! -f "$EXTRACT_DIR/$APP_BINARY" ]; then
+  echo "gomvn self-extract: binary not found: $APP_BINARY" >&2
+  exit 1
+fi
+chmod +x "$EXTRACT_DIR/$APP_BINARY" || exit 1
+cd "$EXTRACT_DIR" || exit 1
+"./$APP_BINARY" "$@"
+status=$?
+exit "$status"
+__ARCHIVE_BELOW__
+`
+
+// RunScript renders the self-extracting shell header for the given main binary.
+func RunScript(binaryName string) string {
+	script := strings.Replace(runScriptTemplate, "{{BINARY}}", shellSingleQuote(binaryName), 1)
+	return strings.ReplaceAll(script, "\r\n", "\n")
+}
+
+func shellSingleQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'"
 }
 func addZip(z *zip.Writer, x File) error {
 	if err := validateArchiveName(x.Name); err != nil {

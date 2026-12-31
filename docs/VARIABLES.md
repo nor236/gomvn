@@ -272,7 +272,7 @@ app:
 | `.Version` | 构建/发布版本号 |
 | `.Os` / `.OS` | 目标操作系统，如 `linux` |
 | `.Arch` | 目标架构，如 `amd64` |
-| `.Format` | 归档格式，`tar.gz` 或 `zip` |
+| `.Format` | 归档格式，`tar.gz`、`zip` 或 `run` |
 | `.Commit` | 12 位短提交哈希 |
 | `.Branch` | Git 分支名 |
 | `.GoVersion` | 运行 gomvn 的 Go 版本 |
@@ -311,7 +311,7 @@ package:
   name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
 ```
 
-- 模板输出的基础名会自动追加当前归档格式扩展名（`.tar.gz` / `.zip`）；如果输出已以该扩展名结尾，则不会重复追加。
+- 模板输出的基础名会自动追加当前归档格式扩展名（`.tar.gz` / `.zip` / `.run`）；如果输出已以该扩展名结尾，则不会重复追加。
 - 可用函数：`replace old new s`、`lower s`、`upper s`、`trim s`。
 - 字段作用、模板函数、文件名安全限制及重名规则详见 [CONFIGURATION.md 的产物命名章节](CONFIGURATION.md#产物命名)。
 - 资源模板变量与命名模板使用同一套构建期变量；命名模板支持 `${变量名}` 占位符、Go template 字段以及 `{{ index .Vars "变量名" }}`。

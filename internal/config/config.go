@@ -289,6 +289,22 @@ func Load(path string) (Config, error) {
 	}
 	return c, c.Validate()
 }
+
+// SupportedPackageFormat reports whether format is a supported package format.
+func SupportedPackageFormat(format string) bool {
+	return format == "zip" || format == "tar.gz" || format == "run"
+}
+
+// RunFormatSupportedOS reports whether the self-extracting "run" package is
+// supported for the given GOOS. It requires a POSIX shell and tar.
+func RunFormatSupportedOS(osName string) bool {
+	switch strings.ToLower(strings.TrimSpace(osName)) {
+	case "linux", "darwin", "freebsd", "openbsd", "netbsd", "dragonfly", "solaris", "aix":
+		return true
+	}
+	return false
+}
+
 func (c Config) Validate() error {
 	if c.Project.Type != "" && c.Project.Type != "binary" && c.Project.Type != "library" {
 		return fmt.Errorf("project.type must be binary or library")
@@ -317,7 +333,7 @@ func (c Config) Validate() error {
 		return fmt.Errorf("package.name_template: %w", err)
 	}
 	for _, f := range c.Package.Formats.Default {
-		if f != "zip" && f != "tar.gz" {
+		if !SupportedPackageFormat(f) {
 			return fmt.Errorf("unsupported package format %q", f)
 		}
 	}
@@ -335,8 +351,11 @@ func (c Config) Validate() error {
 			return fmt.Errorf("package.formats.%s cannot be empty", osName)
 		}
 		for _, f := range formats {
-			if f != "zip" && f != "tar.gz" {
+			if !SupportedPackageFormat(f) {
 				return fmt.Errorf("unsupported package format %q", f)
+			}
+			if f == "run" && !RunFormatSupportedOS(osName) {
+				return fmt.Errorf("package.formats.%s: format \"run\" is only supported on Unix-like targets", osName)
 			}
 		}
 	}

@@ -1,5 +1,20 @@
 # Changelog
 
+## V1.8 - Self-extracting run packages
+
+- Added the `run` package format: creates a self-extracting executable (`.run`) by prepending a POSIX shell header to a `tar.gz` archive, following the approach of `scripts/install.sh` and `scripts/build.sh`.
+- Running a `.run` file extracts the archive to a temporary directory, executes the embedded main binary with all arguments forwarded, and removes the temporary directory on exit.
+- `run` is supported on Unix-like targets (`linux`, `darwin`, `freebsd`, `openbsd`, `netbsd`, `dragonfly`, `solaris`, `aix`); Windows targets are rejected during validation/packaging.
+- `.run` files are marked executable and work with `release`, `package --all-modules`, manifests and checksum verification.
+
+## V1.8 - Combined lifecycle commands
+
+- Added sequential lifecycle command chaining (`clean`, `build`, `test`, `package`, `release`, `verify`), e.g. `gomvn clean package` or `gomvn --profile prod clean package build`.
+- Global options are applied to every command in the chain; subcommand flags stay with their own command.
+- Standalone `build` commands are skipped when `package` is present in the chain because `package` already includes the full build lifecycle.
+- A failing command stops the chain; later commands are not executed.
+- Kept single-command and non-lifecycle command behavior unchanged.
+
 ## V1.1.0 - Engineering hardening
 
 - Added bounded concurrent target execution with deterministic result ordering.

@@ -81,6 +81,22 @@ gomvn clean
 
 `build` 编译配置的目标。`package` 构建并创建配置的归档包，依次执行完整的 build 生命周期和 package 生命周期：`preBuild` → 编译 → `postBuild` → `prePackage` → 打包 → `postPackage`。`release` 运行测试（启用时），再执行 build 与 package 生命周期、计算 SHA256 校验和并写入 `manifest.json` 与 `checksums.txt`。
 
+### 多命令组合
+
+`clean`、`build`、`test`、`package`、`release`、`verify` 可以在同一条命令中按出现顺序组合执行：
+
+```bash
+gomvn clean package
+gomvn clean build package
+gomvn clean package build
+gomvn --profile prod clean package build
+```
+
+- 多个子命令按出现顺序依次执行，任一命令失败时立即中止，后续命令不会执行。
+- 全局选项（`--config`、`--profile`、`--log-level`、`--log-format`、`--no-color`、`--verbose`）可以放在命令前、命令之间或之后，并对组合中的所有命令生效；子命令自己的选项只作用于所属命令。
+- `package` 已经包含完整的 build 生命周期，因此只要序列中存在 `package`，单独的 `build` 就会被跳过（无论写在 `package` 前面还是后面）。例如 `gomvn clean build package` 与 `gomvn clean package build` 都只执行 `clean` 然后执行 `package`。
+- 非生命周期命令（`init`、`validate`、`info`、`modules`、`deps`）和 `--help` 不参与组合，保持原有单命令行为。
+
 ## 配置
 
 参见 `gomvn.example.yml`。将其复制为 `gomvn.yml`，并根据项目调整 `project.main` 与 `metadata.package`/变量名。完整配置说明见 [docs/CONFIGURATION.md](docs/CONFIGURATION.md)，构建期变量说明见 [docs/VARIABLES.md](docs/VARIABLES.md)，`name_template` 的变量与规则见 [docs/NAME_TEMPLATE.md](docs/NAME_TEMPLATE.md)，生命周期钩子说明见 [docs/HOOKS.md](docs/HOOKS.md)。
@@ -303,15 +319,17 @@ package:
   missingResource: error   # error（默认）| warn
 ```
 
-`package.formats` 可以是对所有 OS 生效的列表，也可以是以 GOOS 为键的映射。可选的 `default` 键适用于未列出的 OS，默认为 `[tar.gz]`：
+`package.formats` 可以是对所有 OS 生效的列表，也可以是以 GOOS 为键的映射。可选的 `default` 键适用于未列出的 OS，默认为 `[tar.gz]`；支持的格式为 `tar.gz`、`zip` 和 `run`（类 Unix 目标的自解压可执行包）：
 
 ```yaml
 package:
   formats:
     default: [tar.gz]
     windows: [zip]
-    linux: [tar.gz, zip]
+    linux: [tar.gz, zip, run]
 ```
+
+`run` 格式会生成自解压可执行程序：脚本头与 `tar.gz` 归档拼接为 `.run` 文件，执行时解压到临时目录、运行归档内的主二进制并透传参数，退出后清理。仅类 Unix 目标（`linux`、`darwin`、`freebsd` 等）支持 `run`，`windows` 目标会被拒绝；详细说明见 [docs/CONFIGURATION.md](docs/CONFIGURATION.md)。
 
 打包时默认会在资源/配置文件内容中展开所有当前生效的构建期变量，即使未启用 `filtering`，使用 `filtering.beginToken`/`endToken` 分隔符（默认 `@{{` / `}}`，例如 `@{{project.name}}`）：内置变量（`project.name`、`project.version`、`module.name`、`git.commit`、`git.branch`、`build.goos`、`build.goarch`、`build.time`、`go.version`、`profile.name`）以及由 `package.variables`、`profiles.variables` 和所选 `profiles.<name>.variables` 合并而来的自定义变量（自定义值覆盖内置变量）。这同时适用于 `package.resources` 和旧版 `package.include` 收集的文件。二进制文件会被跳过，`@{{DB_HOST}}` 等未知占位符会原样保留且不报错。启用 `filtering`（全局或按资源）还会应用 `filtering.failOnMissing`；若 `failOnMissing` 为 true，未解析的占位符会导致打包失败。过滤在临时暂存目录中进行，源文件永远不会被修改。除非通过 `filtering: true` 显式选择，否则不会过滤二进制资源。
 

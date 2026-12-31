@@ -34,7 +34,7 @@ package:
 2. **去除首尾空白**：对 Go template 输出执行 `TrimSpace`。
 3. **`${变量名}` 替换**：从左到右扫描 `${` ... `}` 占位符，使用全部构建期变量（内置变量 + 自定义变量）替换。替换结果不会被再次解析；未定义变量直接报错。
 4. **空值检查**：结果为空，或以 `.` 结尾时报错。
-5. **追加格式扩展名**：自动追加当前归档格式扩展名（`.tar.gz` 或 `.zip`）；如果结果已以该扩展名结尾，则不重复追加。
+5. **追加格式扩展名**：自动追加当前归档格式扩展名（`.tar.gz`、`.zip` 或 `.run`）；如果结果已以该扩展名结尾，则不重复追加。
 6. **文件名安全校验**：拒绝非法字符、路径分隔符等。
 7. **重名检测**：同一次打包过程中，最终文件名（不区分大小写）不能重复。
 
@@ -56,7 +56,7 @@ package:
 | `.Version` | 本次构建/发布版本号 |
 | `.Os` / `.OS` | 目标操作系统，如 `linux`、`windows`、`darwin` |
 | `.Arch` | 目标架构，如 `amd64`、`arm64` |
-| `.Format` | 当前归档格式：`tar.gz` 或 `zip` |
+| `.Format` | 当前归档格式：`tar.gz`、`zip` 或 `run` |
 | `.Commit` | 12 位短提交哈希 |
 | `.Branch` | 当前 Git 分支名 |
 | `.GoVersion` | 运行 gomvn 的 Go 版本，如 `go1.22.0` |
@@ -216,15 +216,15 @@ package:
   name_template: "{{ .ProjectName }}-{{ .Version }}-{{ .Os }}-{{ .Arch }}"
 ```
 
-模板输出的基础名之后会由 gomvn 自动补上 `.tar.gz` 或 `.zip`。
+模板输出的基础名之后会由 gomvn 自动补上 `.tar.gz`、`.zip` 或 `.run`。
 
 ## 规则与限制
 
 ### 格式扩展名
 
-- 自动追加当前归档格式扩展名：`.tar.gz` 或 `.zip`。
+- 自动追加当前归档格式扩展名：`.tar.gz`、`.zip` 或 `.run`。
 - 如果渲染结果已以 `.<format>` 结尾（区分大小写匹配当前格式），不会重复追加。
-- 多格式打包时（例如同时生成 `tar.gz` 和 `zip`），模板通常应包含 `.Format` 或确保基础名唯一；否则会在追加扩展名后得到不同文件名（如 `app.tar.gz` / `app.zip`），不会重名。
+- 多格式打包时（例如同时生成 `tar.gz`、`zip` 和 `run`），模板通常应包含 `.Format` 或确保基础名唯一；否则会在追加扩展名后得到不同文件名（如 `app.tar.gz` / `app.zip` / `app.run`），不会重名。
 
 ### 文件名安全
 
@@ -253,7 +253,7 @@ invalid archive name "...": must not contain ...
 duplicate archive name "<name>": package.name_template must produce a unique name for each module, target and format
 ```
 
-常见原因：多目标时模板缺少 `.Os` / `.Arch`，或多模块时模板缺少 `.Module` / `.ModuleSlug` / `.ModulePath`。多格式场景下如果基础名相同，自动追加的 `.tar.gz` 与 `.zip` 扩展名不同，通常不会冲突。
+常见原因：多目标时模板缺少 `.Os` / `.Arch`，或多模块时模板缺少 `.Module` / `.ModuleSlug` / `.ModulePath`。多格式场景下如果基础名相同，自动追加的 `.tar.gz`、`.zip` 与 `.run` 扩展名不同，通常不会冲突。
 
 ### `${变量名}` 替换规则
 

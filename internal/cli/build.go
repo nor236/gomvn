@@ -405,6 +405,10 @@ func runPackage(ctx context.Context, snapshot bool, override string, allModules 
 	for _, built := range buildResults {
 		t := built.target
 		r := built.result
+		formats, formatErr := packageFormatsForTarget(cfg, t)
+		if formatErr != nil {
+			return formatErr
+		}
 		vars := packageVariables(cfg, cfg.Project.Name, activeProfileName(), git.Version, git.Commit, git.Branch, t)
 		files, cleanup, prepErr := packager.PrepareResources(root, cfg.Package, vars, detail)
 		if prepErr != nil {
@@ -427,7 +431,7 @@ func runPackage(ctx context.Context, snapshot bool, override string, allModules 
 			Vars:        vars,
 		}
 		defaultBase := fmt.Sprintf("%s_%s_%s", cfg.Project.Name, git.Version, t.String())
-		for _, f := range cfg.Package.FormatsForOS(t.OS) {
+		for _, f := range formats {
 			nameData.Format = f
 			name, nameErr := namer.Render(nameData, defaultBase)
 			if nameErr != nil {

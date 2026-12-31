@@ -16,7 +16,7 @@ package:
 #  formats: [tar.gz, zip]
   formats:
     windows: [zip]
-    linux: [tar.gz]
+    linux: [tar.gz,run]
   missingResource: error  #warn
   name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}_{{ .Profile}}"
   resources:

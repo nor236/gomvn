@@ -105,6 +105,22 @@ func TestFormatsValidation(t *testing.T) {
 	if err := duplicateOS.Validate(); err == nil {
 		t.Fatal("expected duplicate OS key error")
 	}
+
+	runOK := Defaults()
+	runOK.Package.Formats.ByOS = map[string][]string{"linux": {"tar.gz", "run"}, "windows": {"zip"}}
+	if err := runOK.Validate(); err != nil {
+		t.Fatalf("run format on linux rejected: %v", err)
+	}
+	runList := Defaults()
+	runList.Package.Formats = Formats{Default: []string{"run"}}
+	if err := runList.Validate(); err != nil {
+		t.Fatalf("run format list rejected: %v", err)
+	}
+	runWindows := Defaults()
+	runWindows.Package.Formats.ByOS = map[string][]string{"windows": {"run"}}
+	if err := runWindows.Validate(); err == nil || !strings.Contains(err.Error(), "run") {
+		t.Fatalf("expected run on windows validation error, got %v", err)
+	}
 }
 
 func TestLoadFormatsListAndMappingFromYAML(t *testing.T) {
