@@ -22,13 +22,20 @@ var logFormat string
 var noColor bool
 
 func Execute() {
-	if err := NewRoot().Execute(); err != nil {
+	if err := executeArgs(os.Args[1:], os.Stdout, os.Stderr); err != nil {
 		logging.New(os.Stderr, os.Stderr, logLevel, logFormat, colorEnabled(os.Stderr)).Error("gomvn", "failed", map[string]interface{}{"error": err.Error()})
 		os.Exit(1)
 	}
 }
 func NewRoot() *cobra.Command {
-	r := &cobra.Command{Use: "gomvn", Short: "Lightweight Go build and release tool", SilenceUsage: true, SilenceErrors: true}
+	r := &cobra.Command{
+		Use:           "gomvn",
+		Short:         "Lightweight Go build and release tool",
+		Long:          "Lightweight Go build and release tool.\n\nLifecycle commands (clean, build, test, package, release, verify) can be combined and run in order, for example: gomvn clean package. When package is present, a standalone build command is skipped because package already includes the build lifecycle.",
+		Example:       "  gomvn clean package\n  gomvn --profile prod clean package build",
+		SilenceUsage:  true,
+		SilenceErrors: true,
+	}
 	r.PersistentFlags().StringVarP(&cfgFile, "config", "c", "gomvn.yml", "configuration file")
 	r.PersistentFlags().BoolVarP(&verbose, "verbose", "v", false, "verbose output")
 	r.PersistentFlags().StringVar(&profileName, "profile", "", "configuration profile (dev/test/prod)")
