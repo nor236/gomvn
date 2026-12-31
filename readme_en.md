@@ -303,15 +303,17 @@ package:
   missingResource: error   # error (default) | warn
 ```
 
-`package.formats` accepts either a list for all OSes or a mapping keyed by GOOS. The optional `default` key applies to OSes not listed and defaults to `[tar.gz]`:
+`package.formats` accepts either a list for all OSes or a mapping keyed by GOOS. The optional `default` key applies to OSes not listed and defaults to `[tar.gz]`. Supported formats are `tar.gz`, `zip` and `run` (a self-extracting executable for Unix-like targets):
 
 ```yaml
 package:
   formats:
     default: [tar.gz]
     windows: [zip]
-    linux: [tar.gz, zip]
+    linux: [tar.gz, zip, run]
 ```
+
+The `run` format produces a self-extracting executable: a POSIX shell header followed by a `tar.gz` archive. Running the `.run` file extracts the archive to a temporary directory, executes the main binary with all arguments forwarded, and cleans up on exit. Only Unix-like targets (`linux`, `darwin`, `freebsd`, ...) support `run`; Windows targets are rejected. See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for details.
 
 All active build-time variables are expanded in resource/config file contents by default during packaging, even when `filtering` is disabled, using the `filtering.beginToken`/`endToken` delimiters (default `@{{` / `}}`, e.g. `@{{project.name}}`): built-ins (`project.name`, `project.version`, `module.name`, `git.commit`, `git.branch`, `build.goos`, `build.goarch`, `build.time`, `go.version`, `profile.name`) plus custom variables merged from `package.variables`, `profiles.variables` and the selected `profiles.<name>.variables` (custom values override built-ins). This applies to files collected by both `package.resources` and legacy `package.include`. Binary files are skipped, and unknown placeholders such as `@{{DB_HOST}}` are left verbatim without error. Enabling `filtering` (globally or per resource) additionally applies `filtering.failOnMissing`; if `failOnMissing` is true, an unresolved placeholder fails packaging. Filtering happens in a temporary staging directory; source files are never modified. Binary resources are not filtered unless explicitly selected with `filtering: true`.
 

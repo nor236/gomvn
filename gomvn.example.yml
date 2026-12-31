@@ -22,18 +22,20 @@ package:
   output: dist
   # formats can be a list for all OSes, or a mapping keyed by GOOS with an
   # optional "default" entry for unlisted OSes (defaults to [tar.gz]).
+  # Supported: tar.gz, zip, and run (self-extracting executable for Unix-like
+  # targets; not supported for windows).
   formats: [tar.gz, zip]
   # Per-OS example:
   # formats:
   #   default: [tar.gz]
   #   windows: [zip]
-  #   linux: [tar.gz, zip]
+  #   linux: [tar.gz, zip, run]
   # Behavior when a package.resources source path does not exist:
   # error (default): fail the build/package
   # warn: log a warning and skip the rule, keep packaging
   missingResource: error
   # Optional archive base name template (Go text/template syntax).
-  # The format extension (.tar.gz/.zip) is appended automatically.
+  # The format extension (.tar.gz/.zip/.run) is appended automatically.
   # Default: <project>_<version>_<goos>_<goarch> (or <moduleSlug>_... in workspace mode).
   # name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
   # All build-time variables (built-in + package.variables/profiles) are also available.

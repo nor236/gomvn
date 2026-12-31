@@ -319,15 +319,17 @@ package:
   missingResource: error   # error（默认）| warn
 ```
 
-`package.formats` 可以是对所有 OS 生效的列表，也可以是以 GOOS 为键的映射。可选的 `default` 键适用于未列出的 OS，默认为 `[tar.gz]`：
+`package.formats` 可以是对所有 OS 生效的列表，也可以是以 GOOS 为键的映射。可选的 `default` 键适用于未列出的 OS，默认为 `[tar.gz]`；支持的格式为 `tar.gz`、`zip` 和 `run`（类 Unix 目标的自解压可执行包）：
 
 ```yaml
 package:
   formats:
     default: [tar.gz]
     windows: [zip]
-    linux: [tar.gz, zip]
+    linux: [tar.gz, zip, run]
 ```
+
+`run` 格式会生成自解压可执行程序：脚本头与 `tar.gz` 归档拼接为 `.run` 文件，执行时解压到临时目录、运行归档内的主二进制并透传参数，退出后清理。仅类 Unix 目标（`linux`、`darwin`、`freebsd` 等）支持 `run`，`windows` 目标会被拒绝；详细说明见 [docs/CONFIGURATION.md](docs/CONFIGURATION.md)。
 
 打包时默认会在资源/配置文件内容中展开所有当前生效的构建期变量，即使未启用 `filtering`，使用 `filtering.beginToken`/`endToken` 分隔符（默认 `@{{` / `}}`，例如 `@{{project.name}}`）：内置变量（`project.name`、`project.version`、`module.name`、`git.commit`、`git.branch`、`build.goos`、`build.goarch`、`build.time`、`go.version`、`profile.name`）以及由 `package.variables`、`profiles.variables` 和所选 `profiles.<name>.variables` 合并而来的自定义变量（自定义值覆盖内置变量）。这同时适用于 `package.resources` 和旧版 `package.include` 收集的文件。二进制文件会被跳过，`@{{DB_HOST}}` 等未知占位符会原样保留且不报错。启用 `filtering`（全局或按资源）还会应用 `filtering.failOnMissing`；若 `failOnMissing` 为 true，未解析的占位符会导致打包失败。过滤在临时暂存目录中进行，源文件永远不会被修改。除非通过 `filtering: true` 显式选择，否则不会过滤二进制资源。
 

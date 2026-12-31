@@ -162,6 +162,10 @@ func packageWorkspace(root string, cfg config.Config, modules []project.Module, 
 	}
 	namer := archivename.New(cfg.Package.NameTemplate)
 	for _, item := range built {
+		formats, formatErr := packageFormatsForTarget(cfg, item.Target)
+		if formatErr != nil {
+			return nil, fmt.Errorf("module %s: %w", item.Module, formatErr)
+		}
 		m := moduleBySlug[item.Module]
 		moduleGit := vcs.Detect(m.Dir, version, false)
 		vars := packageVariables(cfg, item.Module, activeProfileName(), version, moduleGit.Commit, moduleGit.Branch, item.Target)
@@ -190,7 +194,7 @@ func packageWorkspace(root string, cfg config.Config, modules []project.Module, 
 			Vars:        vars,
 		}
 		defaultBase := item.Module + "_" + version + "_" + item.Target.String()
-		for _, format := range cfg.Package.FormatsForOS(item.Target.OS) {
+		for _, format := range formats {
 			nameData.Format = format
 			filename, nameErr := namer.Render(nameData, defaultBase)
 			if nameErr != nil {

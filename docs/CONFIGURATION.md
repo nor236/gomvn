@@ -86,12 +86,13 @@ package:
   output: dist
   # formats 可以是列表（对所有 OS 生效），也可以是按 GOOS 配置的映射；
   # 映射中的 default 用于未列出的 OS，缺省为 [tar.gz]。
+  # 支持 tar.gz、zip 和 run（类 Unix 目标的自解压可执行包）。
   formats: [tar.gz, zip]
   # 按 OS 配置格式的示例：
   # formats:
   #   default: [tar.gz]
   #   windows: [zip]
-  #   linux: [tar.gz, zip]
+  #   linux: [tar.gz, zip, run]
   # package.resources 的 source 不存在时的行为：
   # error（默认）：终止构建/打包
   # warn：输出警告并跳过该规则，继续打包
@@ -475,7 +476,7 @@ profiles:
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
 | `output` | `dist` | 归档输出目录，相对项目根目录。`manifest.json`、`checksums.txt` 也写入此目录；支持 `${变量名}`（如 `dist/${profile.name}`），`package`、`release`、`verify`、`clean` 均使用展开后的目录 |
-| `formats` | `[tar.gz]` | 归档格式配置，仅支持 `tar.gz` 和 `zip`。支持两种写法：列表写法（对所有 OS 生效，如 `[tar.gz, zip]`）或映射写法（按目标 OS 配置格式列表，key 为 GOOS 如 `windows`、`linux`、`darwin`，忽略大小写；保留键 `default` 配置未列出 OS 的默认格式列表，不写 `default` 时默认 `[tar.gz]`）。映射中每个 OS 的格式列表不能为空 |
+| `formats` | `[tar.gz]` | 归档格式配置，支持 `tar.gz`、`zip` 和 `run`（类 Unix 目标的自解压可执行包）。支持两种写法：列表写法（对所有 OS 生效，如 `[tar.gz, zip]`）或映射写法（按目标 OS 配置格式列表，key 为 GOOS 如 `windows`、`linux`、`darwin`，忽略大小写；保留键 `default` 配置未列出 OS 的默认格式列表，不写 `default` 时默认 `[tar.gz]`）。映射中每个 OS 的格式列表不能为空 |
 | `name_template` | 空（使用内置默认命名） | 归档文件名模板：支持 Go `text/template` 字段（`.ProjectName`、`.Profile` 等）、`.Vars` 变量表以及全部构建期变量的 `${变量名}` 占位符；可由 `profiles.<name>.package.name_template` 覆盖。完整说明见 [NAME_TEMPLATE.md](NAME_TEMPLATE.md) 与[产物命名](#产物命名) |
 | `missingResource` | `error` | 当 `package.resources` 的 `source` 不存在时的行为：`error` 报错并终止构建/打包（默认值）；`warn` 打印警告日志并跳过该规则（不阻断构建/打包）。只能是 `error` 或 `warn` |
 | `include` | `[]` | 兼容的根目录相对路径/通配符列表，匹配到的文件按相对路径打进归档 |
@@ -512,6 +513,36 @@ package:
 ```
 
 > 注意：同一个 OS 的格式列表中不要重复写相同格式（如 `[zip, zip]`），否则打包时会因生成重复归档名而失败。
+
+### 自解压可执行包（run）
+
+在 `formats` 中加入 `run` 会生成自解压可执行程序（`.run` 文件），结构参考 `scripts/install.sh` 与 `scripts/build.sh`：文件头部是 POSIX `sh` 自解压脚本，尾部拼接 `tar.gz` 归档（二进制与全部资源）。只有类 Unix 目标支持 `run`（`linux`、`darwin`、`freebsd`、`openbsd`、`netbsd`、`dragonfly`、`solaris`、`aix`）；`windows` 目标会在打包时报错，配置映射中 `windows: [run]` 会在校验时报错。
+
+```yaml
+package:
+  formats:
+    default: [tar.gz]
+    linux: [tar.gz, run]
+    darwin: [tar.gz, run]
+    windows: [zip]
+```
+
+也可以对所有 OS 统一配置 `formats: [run]`，但 Windows 目标仍会在打包时被拒绝。
+
+执行 `.run` 文件时：
+
+- 脚本读取自身，定位 `__ARCHIVE_BELOW__` 标记行，将标记行之后的 `tar.gz` 解压到临时目录（`mktemp -d "${TMPDIR:-/tmp}/gomvn-run.XXXXXX"`）。
+- 对归档根目录下的主二进制执行 `chmod +x`，切换到解压目录后运行 `./<binary> "$@"`，命令行参数原样传给二进制。
+- 程序退出时删除临时目录，并以主二进制的退出码退出。
+- 运行环境需要具备 `sh`、`awk`、`tail`、`tar`、`mktemp`、`chmod` 等常见 Unix 工具。
+
+```bash
+gomvn package
+chmod +x dist/demo_1.0.0_linux_amd64.run
+./dist/demo_1.0.0_linux_amd64.run --port 8080
+```
+
+`run` 格式的归档扩展名为 `.run`，例如默认命名 `<project>_<version>_<goos>_<goarch>.run`；在 `name_template` 中 `.Format` / `${...}` 对应值为 `run`。`release` 与 `package --all-modules` 同样支持 `run`，生成的 `.run` 文件会纳入 `manifest.json` 和校验和。
 
 ### include / exclude
 
@@ -819,7 +850,7 @@ port=@{{service.port}}
 
 完整的变量列表、函数、渲染流程与校验规则见 [NAME_TEMPLATE.md](NAME_TEMPLATE.md)。
 
-`package.name_template` 使用 Go `text/template` 语法（双花括号 `{{ ... }}`），用于 `package`、`package --all-modules` 和 `release` 生成的归档文件名。模板输出的是归档基础名，格式扩展名（`.tar.gz` / `.zip`）会自动追加；如果模板输出已经以 `.<format>` 结尾，则不会重复追加。
+`package.name_template` 使用 Go `text/template` 语法（双花括号 `{{ ... }}`），用于 `package`、`package --all-modules` 和 `release` 生成的归档文件名。模板输出的是归档基础名，格式扩展名（`.tar.gz` / `.zip` / `.run`）会自动追加；如果模板输出已经以 `.<format>` 结尾，则不会重复追加。
 
 ```yaml
 package:
@@ -853,7 +884,7 @@ package:
 | `.Version` | 本次构建/发布版本号 |
 | `.Os` / `.OS` | 目标操作系统，如 `linux`、`windows`、`darwin` |
 | `.Arch` | 目标架构，如 `amd64`、`arm64` |
-| `.Format` | 当前归档格式，`tar.gz` 或 `zip` |
+| `.Format` | 当前归档格式，`tar.gz`、`zip` 或 `run` |
 | `.Commit` | 12 位短提交哈希 |
 | `.Branch` | 当前 Git 分支名 |
 | `.GoVersion` | 运行 gomvn 的 Go 版本，如 `go1.22.0` |
@@ -950,7 +981,7 @@ package:
   name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}.{{ .Format }}"
 ```
 
-说明：模板自己拼出 `.Format` 扩展名时，gomvn 检测到结果已以当前格式的 `.<format>` 结尾，不会重复追加；多格式（`tar.gz` 与 `zip`）下会分别得到 `...tar.gz` 与 `...zip`。示例展示的是可控扩展名的写法；不写 `.{{ .Format }}` 时 gomvn 也会自动追加。
+说明：模板自己拼出 `.Format` 扩展名时，gomvn 检测到结果已以当前格式的 `.<format>` 结尾，不会重复追加；多格式（`tar.gz`、`zip`、`run`）下会分别得到 `...tar.gz`、`...zip`、`...run`。示例展示的是可控扩展名的写法；不写 `.{{ .Format }}` 时 gomvn 也会自动追加。
 
 ```yaml
 package:
@@ -2182,7 +2213,7 @@ app:
 
 - `project.type` 只能是 `binary` 或 `library`。
 - `build.cgo` 只能是 `0` 或 `1`；`build.parallel` 不能为负数。
-- `package.formats` 中的格式只能是 `tar.gz` 或 `zip`；映射写法（按 OS）中每个 OS 的格式列表不能为空，键名不能为空且忽略大小写后不能重复，值必须是列表。
+- `package.formats` 中的格式只能是 `tar.gz`、`zip` 或 `run`；`run` 仅支持类 Unix 目标（`linux`、`darwin`、`freebsd` 等），`windows` 的映射配置不能包含 `run`。映射写法（按 OS）中每个 OS 的格式列表不能为空，键名不能为空且忽略大小写后不能重复，值必须是列表。
 - `package.filtering.beginToken` 和 `endToken` 不能相同。
 - `package.missingResource` 只能是 `error`（默认）或 `warn`。
 - `package.name_template` 必须是合法的 Go 模板且只能引用支持的字段；`${变量名}` 在打包渲染时替换，引用未定义变量会报错；渲染结果必须是非空、安全的单段文件名，且同一次打包内不能出现重复的归档名。
@@ -2199,7 +2230,7 @@ app:
 
 | 错误/现象 | 常见原因 | 处理方式 |
 | --- | --- | --- |
-| `unsupported package format "rar"` | `package.formats` 使用了不支持的格式 | 只使用 `tar.gz` 或 `zip` |
+| `unsupported package format "rar"` | `package.formats` 使用了不支持的格式 | 只使用 `tar.gz`、`zip` 或 `run` |
 | `build.cgo must be 0 or 1` | `build.cgo` 写了其他数值 | 改为 `0`（默认）或 `1` |
 | `build.parallel cannot be negative` | `build.parallel` 为负数 | 改为正整数，或写 `0` 使用默认值 `2` |
 | `package.filtering beginToken and endToken must differ` | 起止标记相同 | 设置不同的 `beginToken` / `endToken`，或删除自定义使用默认 `@{{` / `}}` |
