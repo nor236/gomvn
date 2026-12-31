@@ -1,58 +1,58 @@
 # gomvn
 
-A lightweight, configuration-driven Go build and release CLI.
+一个轻量级、配置驱动的 Go 构建与发布 CLI。
 
-## Requirements
+## 环境要求
 
 - Go 1.22+
-- Git (optional; required for Git-derived version metadata)
+- Git（可选；基于 Git 的版本元数据需要用到）
 
-## Installation
+## 安装
 
-### Install with `go install`
+### 使用 `go install` 安装
 
-`gomvn` is a CLI whose entry point is `cmd/gomvn`, so the `/cmd/gomvn` subpackage path must be included:
+`gomvn` 是一个入口位于 `cmd/gomvn` 的 CLI，因此必须包含 `/cmd/gomvn` 子包路径：
 
 ```bash
 go install github.com/nor236/gomvn/cmd/gomvn@latest
 ```
 
-Install a specific version or commit:
+安装指定版本或提交：
 
 ```bash
 go install github.com/nor236/gomvn/cmd/gomvn@v1.2.3
 go install github.com/nor236/gomvn/cmd/gomvn@<commit-hash>
 ```
 
-The binary is installed to `GOBIN` if set, otherwise to `$(go env GOPATH)/bin`:
+如果设置了 `GOBIN`，可执行文件会安装到该目录，否则安装到 `$(go env GOPATH)/bin`：
 
 ```bash
 go env GOPATH GOBIN
 ```
 
-Make sure that directory is on your `PATH`, then verify the installation:
+确保该目录已加入 `PATH`，然后验证安装：
 
 ```bash
 gomvn --help
 ```
 
-On Windows the default binary path is `C:\Users\<user>\go\bin\gomvn.exe`.
+在 Windows 上，默认可执行文件路径为 `C:\Users\<user>\go\bin\gomvn.exe`。
 
-### Install from local source
+### 从本地源码安装
 
-From the project root:
+在项目根目录执行：
 
 ```bash
 go install ./cmd/gomvn
 ```
 
-Or build a binary explicitly:
+或显式构建可执行文件：
 
 ```bash
 go build -o gomvn.exe ./cmd/gomvn
 ```
 
-For local development:
+本地开发：
 
 ```bash
 go mod tidy
@@ -61,11 +61,11 @@ go run ./cmd/gomvn validate
 go run ./cmd/gomvn build
 ```
 
-### Use as a Go library
+### 作为 Go 库使用
 
-`go install` only works for `main` packages. To add `gomvn` as a module dependency, use `go get github.com/nor236/gomvn`; note that most implementation packages live under `internal/` and cannot be imported by external modules.
+`go install` 仅适用于 `main` 包。若要将 `gomvn` 作为模块依赖引入，请使用 `go get github.com/nor236/gomvn`；注意大部分实现包位于 `internal/` 下，无法被外部模块导入。
 
-## Commands
+## 命令
 
 ```text
 gomvn init
@@ -79,19 +79,19 @@ gomvn verify
 gomvn clean
 ```
 
-`build` compiles the configured target(s). `package` builds and creates configured archives. `release` runs tests (when enabled), builds, packages, computes SHA256 checksums and writes `manifest.json` and `checksums.txt`.
+`build` 编译配置的目标。`package` 构建并创建配置的归档包。`release` 运行测试（启用时）、构建、打包、计算 SHA256 校验和并写入 `manifest.json` 与 `checksums.txt`。
 
-## Configuration
+## 配置
 
-See `gomvn.example.yml`. Copy it to `gomvn.yml` and adjust `project.main` and `metadata.package`/variable names to match your project. See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for the complete configuration reference, [docs/VARIABLES.md](docs/VARIABLES.md) for build-time variables, and [docs/NAME_TEMPLATE.md](docs/NAME_TEMPLATE.md) for `name_template` variables and rules.
+参见 `gomvn.example.yml`。将其复制为 `gomvn.yml`，并根据项目调整 `project.main` 与 `metadata.package`/变量名。完整配置说明见 [docs/CONFIGURATION.md](docs/CONFIGURATION.md)，构建期变量说明见 [docs/VARIABLES.md](docs/VARIABLES.md)，`name_template` 的变量与规则见 [docs/NAME_TEMPLATE.md](docs/NAME_TEMPLATE.md)。
 
-`package.name_template` supports Go template fields (`{{ .ProjectName }}`, `.Profile`), the full build-time variable table via `.Vars` (`{{ index .Vars "project.name" }}`), and `${variable}` placeholders for all built-in and configured variables (`${project.name}_${project.version}_${build.goos}_${build.goarch}_${profile.name}`). `${profile.name}` is the active `--profile` name, or `dev` when none is selected.
+`package.name_template` 支持 Go 模板字段（`{{ .ProjectName }}`、`.Profile`）、通过 `.Vars` 访问完整构建期变量表（`{{ index .Vars "project.name" }}`），以及所有内置与已配置变量的 `${variable}` 占位符（`${project.name}_${project.version}_${build.goos}_${build.goarch}_${profile.name}`）。`${profile.name}` 是当前 `--profile` 名称，未指定时为 `dev`。
 
-Build-time `${variable}` expansion also applies to configuration paths, build parameters, resource paths/patterns and hooks (for example `project.main`, `build.output`, `package.resources[].includes` and hook `args`); unresolved variables fail the command and expanded paths are re-checked for path escapes. See [docs/VARIABLES.md](docs/VARIABLES.md) for the exact scope and per-field variable set.
+构建期 `${variable}` 展开还适用于配置路径、构建参数、资源路径/模式和钩子（例如 `project.main`、`build.output`、`package.resources[].includes` 和钩子 `args`）；未定义变量会导致命令失败，展开后的路径会重新校验是否越界。具体范围和每个字段可用的变量见 [docs/VARIABLES.md](docs/VARIABLES.md)。
 
-## Version injection
+## 版本注入
 
-The default metadata mapping injects `Version`, `Commit`, `Branch`, and `BuildTime` into the Go package specified by `metadata.package`. For example:
+默认的 metadata 映射会将 `Version`、`Commit`、`Branch` 和 `BuildTime` 注入到 `metadata.package` 指定的 Go 包。例如：
 
 ```go
 package version
@@ -103,14 +103,14 @@ var (
 )
 ```
 
-Configure `metadata.package: your/module/internal/version` to inject these variables into that package.
+配置 `metadata.package: your/module/internal/version`，即可将这些变量注入该包。
 
-## MVP limitations
+## MVP 限制
 
-- One Go module per project.
-- No Docker, remote artifact registry, code signing, SBOM, or plugin runtime.
-- CGO cross-compilation requires the user to provide a compatible C toolchain.
-- `package.include` uses Go `filepath.Glob` patterns; recursive `**` semantics are not guaranteed by the standard library.
+- 每个项目一个 Go module。
+- 不支持 Docker、远程制品仓库、代码签名、SBOM 或插件运行时。
+- CGO 交叉编译需要用户提供兼容的 C 工具链。
+- `package.include` 使用 Go 的 `filepath.Glob` 模式；标准库不保证递归 `**` 语义。
 
 ### 并发构建与报告（V1.1）
 
@@ -130,30 +130,9 @@ gomvn build --all --report dist/build-report.json
 报告包含每个目标的状态、输出路径、耗时和失败原因。构建目录和打包目录必须位于项目根目录内；`clean` 会拒绝删除项目根目录或根目录之外的路径。
 
 
-### Lifecycle hooks and artifact verification (V1.2)
+### 生命周期钩子与制品校验（V1.2）
 
-Hooks are optional and run sequentially at the configured lifecycle boundary. A hook is an executable plus an argument array; gomvn does not invoke a shell, so shell expansion and pipelines are intentionally not supported. Hook working directories must remain inside the project root. A timeout such as `2m` can be configured.
-
-```yaml
-hooks:
-  preBuild:
-    - name: generate
-      command: go
-      args: [generate, ./...]
-      timeout: 2m
-  postBuild: []
-  prePackage: []
-  postPackage: []
-  preRelease: []
-  postRelease: []
-```
-
-After a release manifest has been generated, run `gomvn verify` to recalculate SHA256 for every listed artifact and fail if an artifact is missing, modified, or has an unsafe path.
-
-
-### Lifecycle hooks and artifact verification (V1.2)
-
-Hooks are optional and run sequentially at the configured lifecycle boundary. A hook is an executable plus an argument array; gomvn does not invoke a shell, so shell expansion and pipelines are intentionally not supported. Hook working directories must remain inside the project root. A timeout such as `2m` can be configured.
+钩子是可选的，在配置的生命周期节点按顺序执行。每个钩子由一个可执行程序及其参数数组组成；gomvn 不调用 shell，因此有意不支持 shell 展开和管道。钩子的工作目录必须位于项目根目录内。可配置超时，例如 `2m`。
 
 ```yaml
 hooks:
@@ -169,23 +148,44 @@ hooks:
   postRelease: []
 ```
 
-After a release manifest has been generated, run `gomvn verify` to recalculate SHA256 for every listed artifact and fail if an artifact is missing, modified, or has an unsafe path.
+生成发布清单后，运行 `gomvn verify` 会重新计算清单中每个制品的 SHA256，并在制品缺失、被修改或路径不安全时失败。
 
-## V1.3 workspace and dependency commands
+
+### 生命周期钩子与制品校验（V1.2）
+
+钩子是可选的，在配置的生命周期节点按顺序执行。每个钩子由一个可执行程序及其参数数组组成；gomvn 不调用 shell，因此有意不支持 shell 展开和管道。钩子的工作目录必须位于项目根目录内。可配置超时，例如 `2m`。
+
+```yaml
+hooks:
+  preBuild:
+    - name: generate
+      command: go
+      args: [generate, ./...]
+      timeout: 2m
+  postBuild: []
+  prePackage: []
+  postPackage: []
+  preRelease: []
+  postRelease: []
+```
+
+生成发布清单后，运行 `gomvn verify` 会重新计算清单中每个制品的 SHA256，并在制品缺失、被修改或路径不安全时失败。
+
+## V1.3 Workspace 与依赖命令
 
 ```bash
-# List main modules in the current go.work (or the current go.mod)
+# 列出当前 go.work（或当前 go.mod）中的主模块
 gomvn modules
 
-# Build/test all main modules in the workspace
+# 构建/测试 Workspace 中的所有主模块
 gomvn build --all-modules
 gomvn test --all-modules
 
-# Export the resolved module graph and versions
+# 导出解析后的模块依赖图与版本
 gomvn deps --output dist/dependencies.json
 ```
 
-`--all-modules` operates on main modules reported by `go list -m -json all`; dependencies are not treated as build targets. Each module is built from its own directory. The dependency report records the versions selected by the Go toolchain and does not automatically upgrade dependencies.
+`--all-modules` 作用于 `go list -m -json all` 报告的主模块；依赖模块不会被视为构建目标。每个模块均从其所在目录构建。依赖报告记录 Go 工具链选定的版本，不会自动升级依赖。
 
 
 ## Workspace / 多 Module（V1.4）
@@ -208,9 +208,9 @@ gomvn release --all-modules
 
 多 Module 发布时，每个 Module 独立构建；归档文件统一写入 `package.output`，文件名带 Module 目录标识，`manifest.json` 中通过 `module` 字段标识来源。任一 Module 的测试或构建失败，Release 即终止，不生成成功发布清单。V1.4 使用顺序编排，避免多个 Module 同时写入相同输出目录。
 
-## V1.5: profiles and incremental build cache
+## V1.5：profiles 与增量构建缓存
 
-Select a profile globally:
+全局选择 profile：
 
 ```bash
 gomvn --profile dev build
@@ -218,20 +218,20 @@ gomvn --profile test test
 gomvn --profile prod release --all-modules
 ```
 
-Enable the task cache in `gomvn.yml`:
+在 `gomvn.yml` 中启用任务缓存：
 
 ```yaml
 cache:
   enabled: true
 ```
 
-gomvn stores task fingerprints in `.gomvn/cache`. A cached executable is reused only when the fingerprint and output both match. The fingerprint covers relevant Go source files, module/workspace manifests, the Go toolchain version, build arguments and target environment. Go's own compiler/module caches remain managed by the Go toolchain.
+gomvn 将任务指纹保存在 `.gomvn/cache` 中。仅当指纹和输出文件都匹配时才会复用缓存的可执行文件。指纹覆盖相关 Go 源文件、模块/Workspace 清单、Go 工具链版本、构建参数和目标环境。Go 自身的编译缓存/模块缓存仍由 Go 工具链管理。
 
-Workspace modules are classified by the entry package name. `package main` modules produce executable artifacts; library modules are skipped by executable build/package steps and remain included in tests.
+Workspace 模块按入口包名分类。`package main` 模块生成可执行制品；库模块会被可执行构建/打包步骤跳过，但仍包含在测试中。
 
-Profiles currently overlay the complete `build` and `test` sections. Define all desired values within each profile rather than expecting field-by-field deep merge.
+当前 profile 会整体覆盖 `build` 和 `test` 段。请在各个 profile 中定义所需的全部值，不要期望按字段深度合并。
 
-A profile can also override the archive naming template via `profiles.<name>.package.name_template` (an empty string resets to the built-in default naming):
+还可以通过 `profiles.<name>.package.name_template` 为 profile 覆盖归档命名模板（空字符串表示恢复内置默认命名）：
 
 ```yaml
 profiles:
@@ -240,7 +240,7 @@ profiles:
       name_template: "${project.name}_${project.version}_${build.goos}_${build.goarch}"
 ```
 
-Profiles can also define build-time variables. `profiles.variables` applies to every run (shared across all environments), while `profiles.<name>.variables` is merged only when that profile is selected. Precedence: `package.variables` < `profiles.variables` < `profiles.<name>.variables`. Variable values may reference other variables with `${name}` (for example `"@BUILD_PROFILE@": "${profile.name}"`); nested references are resolved recursively when the variable table is built with cycle detection and a maximum depth, while undefined or cyclic references are left verbatim:
+Profile 还可以定义构建期变量。`profiles.variables` 对每次运行都生效（在所有环境间共享），而 `profiles.<name>.variables` 仅在选择该 profile 时合并。优先级：`package.variables` < `profiles.variables` < `profiles.<name>.variables`。变量值可以使用 `${name}` 引用其他变量（例如 `"@BUILD_PROFILE@": "${profile.name}"`）；构造变量表时会递归解析嵌套引用，并带循环检测和最大深度保护，未定义引用和循环引用会保持原样：
 
 ```yaml
 profiles:
@@ -270,9 +270,9 @@ profiles:
 ```
 
 
-## V1.6 Resource Mapping and Filtering
+## V1.6 资源映射与过滤
 
-`package.resources` maps files/directories into the archive without modifying source files. A file source maps to the exact `target` filename; a directory source maps to a target directory and preserves its relative tree. `includes` and `excludes` are evaluated relative to the source directory. Legacy `package.include` remains supported. `source`, `target`, `includes`, `excludes` and the legacy include/exclude patterns support `${variable}` expansion (for example `app-${profile.name}.ini`), independent of `filtering.enabled`; unresolved variables fail packaging.
+`package.resources` 将文件/目录映射到归档包中，且不会修改源文件。文件源映射为精确的 `target` 文件名；目录源映射为目标目录并保留其相对目录树。`includes` 和 `excludes` 按相对于源目录的路径进行匹配。旧的 `package.include` 仍然支持。`source`、`target`、`includes`、`excludes` 以及旧的 include/exclude 模式支持 `${variable}` 展开（例如 `app-${profile.name}.ini`），不受 `filtering.enabled` 影响；未定义变量会导致打包失败。
 
 ```yaml
 package:
@@ -296,14 +296,14 @@ package:
     service.port: "8080"
 ```
 
-By default, a `package.resources` rule whose `source` does not exist fails the build/package. Set `package.missingResource: warn` to log a warning and skip the missing rule instead:
+默认情况下，`package.resources` 规则的 `source` 不存在时会导致构建/打包失败。设置 `package.missingResource: warn` 可改为记录一条警告并跳过该缺失规则：
 
 ```yaml
 package:
-  missingResource: error   # error (default) | warn
+  missingResource: error   # error（默认）| warn
 ```
 
-`package.formats` accepts either a list for all OSes or a mapping keyed by GOOS. The optional `default` key applies to OSes not listed and defaults to `[tar.gz]`:
+`package.formats` 可以是对所有 OS 生效的列表，也可以是以 GOOS 为键的映射。可选的 `default` 键适用于未列出的 OS，默认为 `[tar.gz]`：
 
 ```yaml
 package:
@@ -313,39 +313,39 @@ package:
     linux: [tar.gz, zip]
 ```
 
-All active build-time variables are expanded in resource/config file contents by default during packaging, even when `filtering` is disabled, using the `filtering.beginToken`/`endToken` delimiters (default `@{{` / `}}`, e.g. `@{{project.name}}`): built-ins (`project.name`, `project.version`, `module.name`, `git.commit`, `git.branch`, `build.goos`, `build.goarch`, `build.time`, `go.version`, `profile.name`) plus custom variables merged from `package.variables`, `profiles.variables` and the selected `profiles.<name>.variables` (custom values override built-ins). This applies to files collected by both `package.resources` and legacy `package.include`. Binary files are skipped, and unknown placeholders such as `@{{DB_HOST}}` are left verbatim without error. Enabling `filtering` (globally or per resource) additionally applies `filtering.failOnMissing`; if `failOnMissing` is true, an unresolved placeholder fails packaging. Filtering happens in a temporary staging directory; source files are never modified. Binary resources are not filtered unless explicitly selected with `filtering: true`.
+打包时默认会在资源/配置文件内容中展开所有当前生效的构建期变量，即使未启用 `filtering`，使用 `filtering.beginToken`/`endToken` 分隔符（默认 `@{{` / `}}`，例如 `@{{project.name}}`）：内置变量（`project.name`、`project.version`、`module.name`、`git.commit`、`git.branch`、`build.goos`、`build.goarch`、`build.time`、`go.version`、`profile.name`）以及由 `package.variables`、`profiles.variables` 和所选 `profiles.<name>.variables` 合并而来的自定义变量（自定义值覆盖内置变量）。这同时适用于 `package.resources` 和旧版 `package.include` 收集的文件。二进制文件会被跳过，`@{{DB_HOST}}` 等未知占位符会原样保留且不报错。启用 `filtering`（全局或按资源）还会应用 `filtering.failOnMissing`；若 `failOnMissing` 为 true，未解析的占位符会导致打包失败。过滤在临时暂存目录中进行，源文件永远不会被修改。除非通过 `filtering: true` 显式选择，否则不会过滤二进制资源。
 
-## V1.7: build-time variable expansion and resource defaults
+## V1.7：构建期变量展开与资源默认行为
 
-- `project.main`, `package.output`, `build.output`, `build.tags`, `build.ldflags`, `package.include`/`package.exclude`, `package.resources` paths and patterns, and hook `command`/`args`/`dir`/`env` support `${variable}` expansion. `build.output`, `build.tags` and `build.ldflags` are expanded per target with `build.goos`/`build.goarch`; hooks and path fields such as `project.main`/`package.output` use the base variables without target-specific values. Unresolved variables fail the command and expanded paths are re-validated for escapes.
-- Resource/config file contents now expand all active variables by default using `filtering.beginToken`/`endToken` (default `@{{` / `}}`), even without enabling `filtering`; see [V1.6 Resource Mapping and Filtering](#v16-resource-mapping-and-filtering) for details on unknown placeholders, binary files and explicit filtering.
-- Variable values may reference other variables with `${name}` (e.g. `"@BUILD_PROFILE@": "${profile.name}"`); resolution is recursive with cycle detection and a depth limit, preserving undefined and cyclic references.
-- `${profile.name}` and `.Profile` default to `dev` when no `--profile` is selected. Default `beginToken`/`endToken` changed from `${` / `}` to `@{{` / `}}`.
+- `project.main`、`package.output`、`build.output`、`build.tags`、`build.ldflags`、`package.include`/`package.exclude`、`package.resources` 的路径与模式，以及钩子的 `command`/`args`/`dir`/`env` 支持 `${variable}` 展开。`build.output`、`build.tags` 和 `build.ldflags` 会按目标展开，可使用 `build.goos`/`build.goarch`；钩子和 `project.main`/`package.output` 等路径字段使用不含目标专属值的基础变量。未定义变量会导致命令失败，展开后的路径会重新校验是否越界。
+- 资源/配置文件内容现在默认展开所有生效变量，使用 `filtering.beginToken`/`endToken`（默认 `@{{` / `}}`），即使未启用 `filtering`；未知占位符、二进制文件及显式过滤的详细信息见 [V1.6 资源映射与过滤](#v16-资源映射与过滤)。
+- 变量值可以使用 `${name}` 引用其他变量（例如 `"@BUILD_PROFILE@": "${profile.name}"`）；解析是递归的，带循环检测和深度限制，未定义引用和循环引用会保留。
+- 未指定 `--profile` 时，`${profile.name}` 和 `.Profile` 默认为 `dev`。默认 `beginToken`/`endToken` 从 `${` / `}` 改为 `@{{` / `}}`。
 
-## Structured build logs
+## 结构化构建日志
 
-gomvn prints lifecycle-oriented logs for build, test, package and release. Pretty logs are optimized for terminal reading; JSON mode emits one structured event per line (NDJSON) for CI log ingestion and AI agents.
+gomvn 会为 build、test、package 和 release 输出面向生命周期的日志。Pretty 日志针对终端阅读优化；JSON 模式每行输出一个结构化事件（NDJSON），便于 CI 日志摄取和 AI 代理使用。
 
 ```bash
-# Human-readable logs (default)
+# 人类可读日志（默认）
 gomvn release --all-modules
 
-# Detailed diagnostics, including debug events
+# 详细诊断，包含 debug 事件
 gomvn --log-level debug build --all
 
-# Machine-readable NDJSON logs
+# 机器可读 NDJSON 日志
 gomvn --log-format json --log-level info package
 
-# Disable terminal colors
+# 禁用终端颜色
 gomvn --no-color build
 ```
 
-Global options:
+全局选项：
 
-- `--log-level`: `debug`, `info`, `warn`, `error` (default `info`).
-- `--log-format`: `pretty` or `json` (default `pretty`).
-- `--no-color`: disable ANSI colors. `NO_COLOR` is also respected.
+- `--log-level`：`debug`、`info`、`warn`、`error`（默认 `info`）。
+- `--log-format`：`pretty` 或 `json`（默认 `pretty`）。
+- `--no-color`：禁用 ANSI 颜色。同时遵循 `NO_COLOR`。
 
-In pretty mode, warning lines are colored orange (`\x1b[38;5;208m`) and error lines red (`\x1b[31m`) across the entire line, including the final `gomvn failed` line. Other levels color only the icon. Colors are only emitted for terminal output and are disabled by `--no-color`, `NO_COLOR`, non-TTY output or JSON format.
+Pretty 模式下，警告行整行显示为橙色（`\x1b[38;5;208m`），错误行整行显示为红色（`\x1b[31m`），包括最后一行 `gomvn failed`。其他级别仅图标着色。颜色仅在终端输出时启用，在 `--no-color`、`NO_COLOR`、非 TTY 输出或 JSON 格式下禁用。
 
-Each event includes a timestamp, level, event type, message and optional key/value fields such as module, target, output, duration and cache status. Compiler output is passed through unchanged so Go diagnostics retain their original formatting.
+每个事件包含时间戳、级别、事件类型、消息以及可选的键值字段，如 module、target、output、duration 和缓存状态。编译器输出会原样透传，因此 Go 诊断信息保持原有格式。
