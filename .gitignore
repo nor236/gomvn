@@ -1,5 +1,7 @@
 /dist/
 /coverage.out
+/.openidea/
+go.sum
 .gomvn/
 *.exe
 go.sum
