@@ -33,6 +33,10 @@ func releaseCmd() *cobra.Command {
 		if git.Dirty && !snapshot {
 			return fmt.Errorf("working tree is dirty; use --snapshot for an uncommitted build")
 		}
+		if err = expandBaseConfig(&cfg, activeProfileName(), git.Version, git.Commit, git.Branch); err != nil {
+			return err
+		}
+		hookVars := basePackageVariables(cfg, cfg.Project.Name, activeProfileName(), git.Version, git.Commit, git.Branch)
 		modules, err := workspaceModules(root, allModules)
 		if err != nil {
 			return err
@@ -57,7 +61,7 @@ func releaseCmd() *cobra.Command {
 		}
 		if len(cfg.Hooks.PreRelease) > 0 {
 			stage.Info("release", "running pre-release hooks", nil)
-			if _, err = hooks.RunLogged(cmd.Context(), root, cfg.Hooks.PreRelease, cmd.OutOrStdout(), cmd.ErrOrStderr(), detail); err != nil {
+			if _, err = hooks.RunLoggedWithVars(cmd.Context(), root, cfg.Hooks.PreRelease, hookVars, cmd.OutOrStdout(), cmd.ErrOrStderr(), detail); err != nil {
 				return err
 			}
 		}
@@ -75,7 +79,7 @@ func releaseCmd() *cobra.Command {
 		}
 		if len(cfg.Hooks.PreBuild) > 0 {
 			stage.Info("release", "running pre-build hooks", nil)
-			if _, err = hooks.RunLogged(cmd.Context(), root, cfg.Hooks.PreBuild, cmd.OutOrStdout(), cmd.ErrOrStderr(), detail); err != nil {
+			if _, err = hooks.RunLoggedWithVars(cmd.Context(), root, cfg.Hooks.PreBuild, hookVars, cmd.OutOrStdout(), cmd.ErrOrStderr(), detail); err != nil {
 				return err
 			}
 		}
@@ -86,13 +90,13 @@ func releaseCmd() *cobra.Command {
 		}
 		if len(cfg.Hooks.PostBuild) > 0 {
 			stage.Info("release", "running post-build hooks", nil)
-			if _, err = hooks.RunLogged(cmd.Context(), root, cfg.Hooks.PostBuild, cmd.OutOrStdout(), cmd.ErrOrStderr(), detail); err != nil {
+			if _, err = hooks.RunLoggedWithVars(cmd.Context(), root, cfg.Hooks.PostBuild, hookVars, cmd.OutOrStdout(), cmd.ErrOrStderr(), detail); err != nil {
 				return err
 			}
 		}
 		if len(cfg.Hooks.PrePackage) > 0 {
 			stage.Info("release", "running pre-package hooks", nil)
-			if _, err = hooks.RunLogged(cmd.Context(), root, cfg.Hooks.PrePackage, cmd.OutOrStdout(), cmd.ErrOrStderr(), detail); err != nil {
+			if _, err = hooks.RunLoggedWithVars(cmd.Context(), root, cfg.Hooks.PrePackage, hookVars, cmd.OutOrStdout(), cmd.ErrOrStderr(), detail); err != nil {
 				return err
 			}
 		}
@@ -120,7 +124,7 @@ func releaseCmd() *cobra.Command {
 		}
 		if len(cfg.Hooks.PostPackage) > 0 {
 			stage.Info("release", "running post-package hooks", nil)
-			if _, err = hooks.RunLogged(cmd.Context(), root, cfg.Hooks.PostPackage, cmd.OutOrStdout(), cmd.ErrOrStderr(), detail); err != nil {
+			if _, err = hooks.RunLoggedWithVars(cmd.Context(), root, cfg.Hooks.PostPackage, hookVars, cmd.OutOrStdout(), cmd.ErrOrStderr(), detail); err != nil {
 				return err
 			}
 		}
@@ -136,7 +140,7 @@ func releaseCmd() *cobra.Command {
 		}
 		if len(cfg.Hooks.PostRelease) > 0 {
 			stage.Info("release", "running post-release hooks", nil)
-			if _, err = hooks.RunLogged(cmd.Context(), root, cfg.Hooks.PostRelease, cmd.OutOrStdout(), cmd.ErrOrStderr(), detail); err != nil {
+			if _, err = hooks.RunLoggedWithVars(cmd.Context(), root, cfg.Hooks.PostRelease, hookVars, cmd.OutOrStdout(), cmd.ErrOrStderr(), detail); err != nil {
 				return err
 			}
 		}

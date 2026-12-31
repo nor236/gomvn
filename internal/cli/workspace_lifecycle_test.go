@@ -26,7 +26,7 @@ func TestPackageVariablesProfileName(t *testing.T) {
 	if got := packageVariables(config.Defaults(), "demo", "prod", "1.0.0", "abc", "main", target)["profile.name"]; got != "prod" {
 		t.Fatalf("profile.name = %q, want prod", got)
 	}
-	if got := packageVariables(config.Defaults(), "demo", "", "1.0.0", "abc", "main", target)["profile.name"]; got != "default" {
-		t.Fatalf("profile.name = %q, want default", got)
+	if got := packageVariables(config.Defaults(), "demo", "", "1.0.0", "abc", "main", target)["profile.name"]; got != "dev" {
+		t.Fatalf("profile.name = %q, want dev", got)
 	}
 }

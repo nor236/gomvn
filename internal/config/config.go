@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/nor236/gomvn/internal/archivename"
+	buildvars "github.com/nor236/gomvn/internal/vars"
 	"gopkg.in/yaml.v3"
 )
 
@@ -143,7 +144,7 @@ type Package struct {
 	Formats         Formats           `yaml:"formats"`
 	NameTemplate    string            `yaml:"name_template"`
 	MissingResource string            `yaml:"missingResource"` // error (default) or warn
-	Include         []string          `yaml:"include"`          // legacy root-relative include patterns
+	Include         []string          `yaml:"include"`         // legacy root-relative include patterns
 	Exclude         []string          `yaml:"exclude"`
 	Resources       []Resource        `yaml:"resources"`
 	Filtering       Filtering         `yaml:"filtering"`
@@ -374,10 +375,10 @@ func (c *Config) ApplyDefaults() {
 		c.Package.MissingResource = d.Package.MissingResource
 	}
 	if c.Package.Filtering.BeginToken == "" {
-		c.Package.Filtering.BeginToken = "${"
+		c.Package.Filtering.BeginToken = buildvars.DefaultBeginToken
 	}
 	if c.Package.Filtering.EndToken == "" {
-		c.Package.Filtering.EndToken = "}"
+		c.Package.Filtering.EndToken = buildvars.DefaultEndToken
 	}
 	if c.Metadata.Version == "" {
 		c.Metadata.Version = d.Metadata.Version

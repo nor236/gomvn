@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/nor236/gomvn/internal/release"
+	"github.com/nor236/gomvn/internal/vcs"
 	"github.com/spf13/cobra"
 )
 
@@ -14,6 +15,10 @@ func verifyCmd() *cobra.Command {
 		start := time.Now()
 		cfg, root, err := load()
 		if err != nil {
+			return err
+		}
+		git := vcs.Detect(root, "", false)
+		if err = expandBaseConfig(&cfg, activeProfileName(), git.Version, git.Commit, git.Branch); err != nil {
 			return err
 		}
 		log.Info("verify", "starting", map[string]interface{}{

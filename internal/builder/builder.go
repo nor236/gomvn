@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/nor236/gomvn/internal/config"
 	"github.com/nor236/gomvn/internal/logging"
+	buildvars "github.com/nor236/gomvn/internal/vars"
 	"github.com/nor236/gomvn/internal/vcs"
 	"os"
 	"os/exec"
@@ -25,14 +26,51 @@ type Builder struct {
 	Git     vcs.Info
 	Verbose bool
 	Log     *logging.Logger
+	// Vars returns the build-time variable table for a target. When nil,
+	// fields containing ${...} placeholders fail with an unresolved variable error.
+	Vars func(config.Target) map[string]string
+}
+
+type buildSettings struct {
+	output  string
+	tags    []string
+	ldflags []string
+}
+
+func (b Builder) expandSettings(t config.Target) (buildSettings, error) {
+	var table map[string]string
+	if b.Vars != nil {
+		table = b.Vars(t)
+	}
+	output, err := buildvars.Expand(b.Config.Build.Output, table, "build.output")
+	if err != nil {
+		return buildSettings{}, err
+	}
+	clean := filepath.Clean(output)
+	if filepath.IsAbs(output) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+		return buildSettings{}, fmt.Errorf("build.output must be a relative path inside the project: %q", output)
+	}
+	tags, err := buildvars.ExpandSlice(b.Config.Build.Tags, table, "build.tags")
+	if err != nil {
+		return buildSettings{}, err
+	}
+	ldflags, err := buildvars.ExpandSlice(b.Config.Build.Ldflags, table, "build.ldflags")
+	if err != nil {
+		return buildSettings{}, err
+	}
+	return buildSettings{output: output, tags: tags, ldflags: ldflags}, nil
 }
 
 func (b Builder) Build(ctx context.Context, t config.Target) (Result, error) {
 	if b.Config.Project.Type == "library" {
 		return Result{}, fmt.Errorf("library module %s has no executable artifact", b.Root)
 	}
+	settings, err := b.expandSettings(t)
+	if err != nil {
+		return Result{}, err
+	}
 	name := b.Config.BinaryName()
-	outDir := filepath.Join(b.Root, b.Config.Build.Output, t.String())
+	outDir := filepath.Join(b.Root, settings.output, t.String())
 	if err := os.MkdirAll(outDir, 0755); err != nil {
 		return Result{}, err
 	}
@@ -41,8 +79,8 @@ func (b Builder) Build(ctx context.Context, t config.Target) (Result, error) {
 	if b.Config.Build.Trimpath != nil && *b.Config.Build.Trimpath {
 		args = append(args, "-trimpath")
 	}
-	if len(b.Config.Build.Tags) > 0 {
-		args = append(args, "-tags", strings.Join(b.Config.Build.Tags, ","))
+	if len(settings.tags) > 0 {
+		args = append(args, "-tags", strings.Join(settings.tags, ","))
 	}
 	ld := []string{}
 	pkg := b.Config.Metadata.Package
@@ -55,7 +93,7 @@ func (b Builder) Build(ctx context.Context, t config.Target) (Result, error) {
 			ld = append(ld, "-X", pkg+"."+key+"="+val)
 		}
 	}
-	ld = append(ld, b.Config.Build.Ldflags...)
+	ld = append(ld, settings.ldflags...)
 	if len(ld) > 0 {
 		args = append(args, "-ldflags", strings.Join(ld, " "))
 	}

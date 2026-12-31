@@ -23,7 +23,7 @@ type Data struct {
 	Branch      string            // Git branch
 	GoVersion   string            // Go runtime version used by gomvn
 	BuildTime   string            // packaging time in UTC RFC3339 format
-	Profile     string            // active --profile name, or "default" when none is selected
+	Profile     string            // active --profile name, or "dev" when none is selected
 	Vars        map[string]string // all build-time variables (built-in + configured variables)
 }
 
@@ -62,7 +62,7 @@ func ValidateTemplate(text string) error {
 		Branch:      "main",
 		GoVersion:   "go1.22.0",
 		BuildTime:   "2026-01-01T00:00:00Z",
-		Profile:     "default",
+		Profile:     "dev",
 		Vars: map[string]string{
 			"project.name":    "project",
 			"project.version": "1.0.0",
@@ -73,7 +73,7 @@ func ValidateTemplate(text string) error {
 			"build.goarch":    "amd64",
 			"go.version":      "go1.22.0",
 			"build.time":      "2026-01-01T00:00:00Z",
-			"profile.name":    "default",
+			"profile.name":    "dev",
 		},
 	}
 	var b bytes.Buffer

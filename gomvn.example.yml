@@ -2,8 +2,10 @@ version: 1
 project:
   name: my-service
   type: binary
+  # Supports ${variable} expansion, e.g. ./cmd/${profile.name}.
   main: ./cmd/server
 build:
+  # build.output/tags/ldflags are expanded per target (build.goos/build.goarch available).
   output: dist/bin
   goos: [linux, windows, darwin]
   goarch: [amd64, arm64]
@@ -16,6 +18,7 @@ test:
   race: false
   coverage: false
 package:
+  # Supports ${variable} expansion, e.g. dist/${profile.name}.
   output: dist
   # formats can be a list for all OSes, or a mapping keyed by GOOS with an
   # optional "default" entry for unlisted OSes (defaults to [tar.gz]).
@@ -34,13 +37,20 @@ package:
   # Default: <project>_<version>_<goos>_<goarch> (or <moduleSlug>_... in workspace mode).
   # name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
   # All build-time variables (built-in + package.variables/profiles) are also available.
-  # ${profile.name} is the active --profile name ("default" when none):
+  # ${profile.name} is the active --profile name ("dev" when none):
   # name_template: "${project.name}_${project.version}_${build.goos}_${build.goarch}_${profile.name}"
   # Legacy root-relative includes remain supported.
   include: [README.md]
   exclude: ["*.log", "**/*.tmp"]
   # Explicit resource mappings: source file -> target filename,
   # source directory -> target directory (relative layout is preserved).
+  # source/target/includes/excludes support build-time ${variable} expansion,
+  # e.g. includes: ["app-${profile.name}.ini"].
+  # All active variables (built-in ones such as @{{project.version}} plus custom
+  # ones from package.variables / profiles) in resource file contents are
+  # expanded automatically even when filtering is disabled, using the
+  # filtering beginToken/endToken delimiters (default @{{ and }}); only unknown
+  # placeholders stay verbatim.
   resources:
     - source: configs
       target: etc/my-service
@@ -55,8 +65,8 @@ package:
   filtering:
     enabled: true
     failOnMissing: true
-    beginToken: "${"
-    endToken: "}"
+    beginToken: "@{{"
+    endToken: "}}"
   variables:
     deploy.profile: prod
     service.port: "8080"
@@ -73,6 +83,7 @@ metadata:
   buildTime: BuildTime
 
 # Optional lifecycle hooks. Commands are executed directly (not through a shell).
+# command/args/dir/env values support base build-time ${variable} expansion.
 hooks:
   preBuild:
     - name: generate-code
@@ -86,9 +97,12 @@ hooks:
   postRelease: []
 
 # Optional configuration profiles selected with --profile <name>.
+# The default profile name for ${profile.name} / .Profile is "dev".
 # Variables under profiles.variables apply to every run.
 # Variables under profiles.<name>.variables apply only when that profile is selected.
 # Precedence: package.variables < profiles.variables < profiles.<name>.variables.
+# Variable values may reference other variables via ${name}, e.g.
+# "@BUILD_PROFILE@": "${profile.name}" (resolved recursively with cycle protection).
 profiles:
   variables:
     app.title: my-service

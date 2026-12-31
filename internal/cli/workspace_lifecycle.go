@@ -91,7 +91,12 @@ func buildWorkspace(ctx context.Context, cfg config.Config, modules []project.Mo
 			}
 			targetLog = log.WithIndent(1)
 		}
-		b := builder.Builder{Root: module.Dir, Config: moduleCfg, Git: git, Verbose: verbose, Log: targetLog}
+		b := builder.Builder{
+			Root: module.Dir, Config: moduleCfg, Git: git, Verbose: verbose, Log: targetLog,
+			Vars: func(t config.Target) map[string]string {
+				return packageVariables(moduleCfg, moduleCfg.Project.Name, activeProfileName(), version, git.Commit, git.Branch, t)
+			},
+		}
 		for _, target := range targets {
 			r, err := b.Build(ctx, target)
 			if err != nil {

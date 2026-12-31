@@ -38,6 +38,11 @@ func buildCmd() *cobra.Command {
 		if cfg.Project.Name == "" {
 			cfg.Project.Name = project.DetectName(root)
 		}
+		git := vcs.Detect(root, version, false)
+		if e = expandBaseConfig(&cfg, activeProfileName(), git.Version, git.Commit, git.Branch); e != nil {
+			return e
+		}
+		hookVars := basePackageVariables(cfg, cfg.Project.Name, activeProfileName(), git.Version, git.Commit, git.Branch)
 		if !allModules {
 			if e = project.Validate(root, cfg.Project.Main); e != nil {
 				return fmt.Errorf("project validation: %w", e)
@@ -53,7 +58,6 @@ func buildCmd() *cobra.Command {
 			}
 			targets = []config.Target{{OS: targetOS, Arch: targetArch}}
 		}
-		git := vcs.Detect(root, version, false)
 		startFields := map[string]interface{}{
 			"project": cfg.Project.Name,
 			"root":    root,
@@ -70,7 +74,7 @@ func buildCmd() *cobra.Command {
 		detail := log.WithIndent(2)
 		if len(cfg.Hooks.PreBuild) > 0 {
 			stage.Info("build", "running pre-build hooks", nil)
-			if _, e = hooks.RunLogged(cmd.Context(), root, cfg.Hooks.PreBuild, cmd.OutOrStdout(), cmd.ErrOrStderr(), detail); e != nil {
+			if _, e = hooks.RunLoggedWithVars(cmd.Context(), root, cfg.Hooks.PreBuild, hookVars, cmd.OutOrStdout(), cmd.ErrOrStderr(), detail); e != nil {
 				return e
 			}
 		}
@@ -99,7 +103,13 @@ func buildCmd() *cobra.Command {
 					"module":  moduleLabel(module),
 					"targets": len(targets),
 				})
-				b := builder.Builder{Root: module.Dir, Config: moduleCfg, Git: vcs.Detect(module.Dir, version, false), Verbose: verbose, Log: detail.WithIndent(1)}
+				moduleGit := vcs.Detect(module.Dir, version, false)
+				b := builder.Builder{
+					Root: module.Dir, Config: moduleCfg, Git: moduleGit, Verbose: verbose, Log: detail.WithIndent(1),
+					Vars: func(t config.Target) map[string]string {
+						return packageVariables(moduleCfg, moduleCfg.Project.Name, activeProfileName(), moduleGit.Version, moduleGit.Commit, moduleGit.Branch, t)
+					},
+				}
 				for _, target := range targets {
 					if _, err := b.Build(cmd.Context(), target); err != nil {
 						failures = append(failures, moduleLabel(module)+"/"+target.String()+": "+err.Error())
@@ -112,7 +122,7 @@ func buildCmd() *cobra.Command {
 			}
 			if len(cfg.Hooks.PostBuild) > 0 {
 				stage.Info("build", "running post-build hooks", nil)
-				if _, e = hooks.RunLogged(cmd.Context(), root, cfg.Hooks.PostBuild, cmd.OutOrStdout(), cmd.ErrOrStderr(), detail); e != nil {
+				if _, e = hooks.RunLoggedWithVars(cmd.Context(), root, cfg.Hooks.PostBuild, hookVars, cmd.OutOrStdout(), cmd.ErrOrStderr(), detail); e != nil {
 					return e
 				}
 			}
@@ -124,7 +134,12 @@ func buildCmd() *cobra.Command {
 			})
 			return nil
 		}
-		b := builder.Builder{Root: root, Config: cfg, Git: git, Verbose: verbose, Log: detail}
+		b := builder.Builder{
+			Root: root, Config: cfg, Git: git, Verbose: verbose, Log: detail,
+			Vars: func(t config.Target) map[string]string {
+				return packageVariables(cfg, cfg.Project.Name, activeProfileName(), git.Version, git.Commit, git.Branch, t)
+			},
+		}
 		stage.Info("build", "building targets", map[string]interface{}{
 			"targets":  len(targets),
 			"parallel": cfg.Build.Parallel,
@@ -135,7 +150,7 @@ func buildCmd() *cobra.Command {
 		})
 		if runErr == nil && len(cfg.Hooks.PostBuild) > 0 {
 			stage.Info("build", "running post-build hooks", nil)
-			if _, e = hooks.RunLogged(cmd.Context(), root, cfg.Hooks.PostBuild, cmd.OutOrStdout(), cmd.ErrOrStderr(), detail); e != nil {
+			if _, e = hooks.RunLoggedWithVars(cmd.Context(), root, cfg.Hooks.PostBuild, hookVars, cmd.OutOrStdout(), cmd.ErrOrStderr(), detail); e != nil {
 				return e
 			}
 		}
@@ -272,12 +287,16 @@ func runPackage(ctx context.Context, snapshot bool, override string, allModules 
 	if cfg.Project.Name == "" {
 		cfg.Project.Name = project.DetectName(root)
 	}
+	git := vcs.Detect(root, override, snapshot)
+	if e = expandBaseConfig(&cfg, activeProfileName(), git.Version, git.Commit, git.Branch); e != nil {
+		return e
+	}
+	hookVars := basePackageVariables(cfg, cfg.Project.Name, activeProfileName(), git.Version, git.Commit, git.Branch)
 	if !allModules {
 		if e = project.Validate(root, cfg.Project.Main); e != nil {
 			return e
 		}
 	}
-	git := vcs.Detect(root, override, snapshot)
 	targets := cfg.ResolveTargets()
 	if len(cfg.Build.GOOS) == 0 && len(cfg.Build.GOARCH) == 0 {
 		targets = []config.Target{{OS: mustOS(), Arch: mustArch()}}
@@ -300,7 +319,7 @@ func runPackage(ctx context.Context, snapshot bool, override string, allModules 
 	detail := log.WithIndent(2)
 	if len(cfg.Hooks.PrePackage) > 0 {
 		stage.Info("package", "running pre-package hooks", nil)
-		if _, e = hooks.RunLogged(ctx, root, cfg.Hooks.PrePackage, out, errOut, detail); e != nil {
+		if _, e = hooks.RunLoggedWithVars(ctx, root, cfg.Hooks.PrePackage, hookVars, out, errOut, detail); e != nil {
 			return e
 		}
 	}
@@ -321,7 +340,7 @@ func runPackage(ctx context.Context, snapshot bool, override string, allModules 
 		}
 		if len(cfg.Hooks.PostPackage) > 0 {
 			stage.Info("package", "running post-package hooks", nil)
-			if _, err = hooks.RunLogged(ctx, root, cfg.Hooks.PostPackage, out, errOut, detail); err != nil {
+			if _, err = hooks.RunLoggedWithVars(ctx, root, cfg.Hooks.PostPackage, hookVars, out, errOut, detail); err != nil {
 				return err
 			}
 		}
@@ -333,7 +352,12 @@ func runPackage(ctx context.Context, snapshot bool, override string, allModules 
 		})
 		return nil
 	}
-	b := builder.Builder{Root: root, Config: cfg, Git: git, Verbose: verbose, Log: detail}
+	b := builder.Builder{
+		Root: root, Config: cfg, Git: git, Verbose: verbose, Log: detail,
+		Vars: func(t config.Target) map[string]string {
+			return packageVariables(cfg, cfg.Project.Name, activeProfileName(), git.Version, git.Commit, git.Branch, t)
+		},
+	}
 	stage.Info("package", "building targets", map[string]interface{}{"targets": len(targets)})
 	namer := archivename.New(cfg.Package.NameTemplate)
 	modulePath := project.ModulePath(root)
@@ -397,7 +421,7 @@ func runPackage(ctx context.Context, snapshot bool, override string, allModules 
 	}
 	if len(cfg.Hooks.PostPackage) > 0 {
 		stage.Info("package", "running post-package hooks", nil)
-		if _, e = hooks.RunLogged(ctx, root, cfg.Hooks.PostPackage, out, errOut, detail); e != nil {
+		if _, e = hooks.RunLoggedWithVars(ctx, root, cfg.Hooks.PostPackage, hookVars, out, errOut, detail); e != nil {
 			return e
 		}
 	}
@@ -426,27 +450,4 @@ func writeBuildReport(root, path string, results []lifecycle.TargetResult) error
 		return err
 	}
 	return os.WriteFile(path, append(data, '\n'), 0644)
-}
-
-func activeProfileName() string {
-	if p := strings.TrimSpace(profileName); p != "" {
-		return p
-	}
-	return "default"
-}
-
-func packageVariables(cfg config.Config, projectName, profile, version, commit, branch string, target config.Target) map[string]string {
-	if strings.TrimSpace(profile) == "" {
-		profile = "default"
-	}
-	vars := map[string]string{
-		"project.name": projectName, "project.version": version,
-		"git.commit": commit, "git.branch": branch, "profile.name": profile,
-		"build.goos": target.OS, "build.goarch": target.Arch, "module.name": projectName, "go.version": runtime.Version(),
-		"build.time": time.Now().UTC().Format(time.RFC3339),
-	}
-	for k, v := range cfg.Package.Variables {
-		vars[k] = v
-	}
-	return vars
 }

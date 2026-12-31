@@ -12,6 +12,7 @@ import (
 
 	"github.com/nor236/gomvn/internal/config"
 	"github.com/nor236/gomvn/internal/logging"
+	buildvars "github.com/nor236/gomvn/internal/vars"
 )
 
 type Result struct {
@@ -30,8 +31,18 @@ func Run(ctx context.Context, root string, list []config.Hook, stdout, stderr in
 
 // RunLogged executes hooks sequentially and records structured lifecycle logs.
 func RunLogged(ctx context.Context, root string, list []config.Hook, stdout, stderr interface{ Write([]byte) (int, error) }, log *logging.Logger) ([]Result, error) {
+	return RunLoggedWithVars(ctx, root, list, nil, stdout, stderr, log)
+}
+
+// RunLoggedWithVars expands build-time ${...} variables in hook command, args,
+// dir and env before executing hooks sequentially with structured logs.
+func RunLoggedWithVars(ctx context.Context, root string, list []config.Hook, variables map[string]string, stdout, stderr interface{ Write([]byte) (int, error) }, log *logging.Logger) ([]Result, error) {
 	results := make([]Result, 0, len(list))
-	for i, h := range list {
+	for i, raw := range list {
+		h, err := expandHook(i, raw, variables)
+		if err != nil {
+			return results, err
+		}
 		if strings.TrimSpace(h.Command) == "" {
 			return results, fmt.Errorf("hook[%d]: command is required", i)
 		}
@@ -93,7 +104,7 @@ func RunLogged(ctx context.Context, root string, list []config.Hook, stdout, std
 		cmd.Env = mergeEnv(os.Environ(), h.Env)
 		cmd.Stdout = stdout
 		cmd.Stderr = stderr
-		err := cmd.Run()
+		err = cmd.Run()
 		cancel()
 		r := Result{Name: name, Command: h.Command, Duration: time.Since(start), Status: "success"}
 		if err != nil {
@@ -119,6 +130,34 @@ func RunLogged(ctx context.Context, root string, list []config.Hook, stdout, std
 	}
 	return results, nil
 }
+func expandHook(index int, h config.Hook, table map[string]string) (config.Hook, error) {
+	field := fmt.Sprintf("hook[%d]", index)
+	if h.Name != "" {
+		field = fmt.Sprintf("hook %q", h.Name)
+	}
+	command, err := buildvars.Expand(h.Command, table, field+".command")
+	if err != nil {
+		return h, err
+	}
+	args, err := buildvars.ExpandSlice(h.Args, table, field+".args")
+	if err != nil {
+		return h, err
+	}
+	dir, err := buildvars.Expand(h.Dir, table, field+".dir")
+	if err != nil {
+		return h, err
+	}
+	env, err := buildvars.ExpandMapValues(h.Env, table, field+".env")
+	if err != nil {
+		return h, err
+	}
+	h.Command = command
+	h.Args = args
+	h.Dir = dir
+	h.Env = env
+	return h, nil
+}
+
 func mergeEnv(base []string, values map[string]string) []string {
 	out := make([]string, 0, len(base)+len(values))
 	seen := map[string]bool{}

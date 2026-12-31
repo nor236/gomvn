@@ -26,6 +26,21 @@ func TestMissingResourceDefaultAndValidation(t *testing.T) {
 	}
 }
 
+func TestFilteringDefaultTokens(t *testing.T) {
+	c := Defaults()
+	c.ApplyDefaults()
+	if c.Package.Filtering.BeginToken != "@{{" || c.Package.Filtering.EndToken != "}}" {
+		t.Fatalf("default filtering tokens = %q/%q, want @{{/}}", c.Package.Filtering.BeginToken, c.Package.Filtering.EndToken)
+	}
+	// Explicit tokens are preserved and empty tokens fall back to defaults.
+	c.Package.Filtering.BeginToken = "[["
+	c.Package.Filtering.EndToken = "]]"
+	c.ApplyDefaults()
+	if c.Package.Filtering.BeginToken != "[[" || c.Package.Filtering.EndToken != "]]" {
+		t.Fatalf("explicit tokens overwritten: %q/%q", c.Package.Filtering.BeginToken, c.Package.Filtering.EndToken)
+	}
+}
+
 func TestLoadMissingResourceDefaultsToError(t *testing.T) {
 	path := writeProfileConfig(t, `version: 1
 package:

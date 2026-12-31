@@ -56,7 +56,7 @@
 
 ## V1.6 - Build-time variables in name_template
 
-- Added built-in `${profile.name}` variable (and `.Profile` field / `.Vars["profile.name"]`) for the active `--profile` name, `default` when none is selected.
+- Added built-in `${profile.name}` variable (and `.Profile` field / `.Vars["profile.name"]`) for the active `--profile` name, `default` when none is selected (changed to `dev` in V1.7).
 - Added `profiles.<name>.package.name_template` to override the archive naming template per profile; empty string resets to default naming.
 - Added `docs/NAME_TEMPLATE.md` documenting all `name_template` fields, variables, functions and validation rules.
 - `package.name_template` now supports `${variable}` placeholders for all build-time variables, including `package.variables` and profile variables.
@@ -83,3 +83,11 @@
 - Added target/module/output/duration/cache metadata to build events and artifact metadata to package/release events.
 - Added `--no-color` and `NO_COLOR` support.
 - Kept raw Go compiler/test output intact for actionable diagnostics.
+
+## V1.7 - Build-time variable expansion and resource defaults
+
+- Added `${variable}` expansion for `project.main`, `package.output`, `build.output`, `build.tags`, `build.ldflags`, `package.include`/`package.exclude`, `package.resources` paths and patterns, and hook `command`/`args`/`dir`/`env`; unresolved variables fail the command, and expanded paths are re-validated for traversal and symlink escapes.
+- Resource/config file contents now expand all active build-time variables (built-ins plus `package.variables`, `profiles.variables` and the selected `profiles.<name>.variables`) by default during packaging, even when `filtering` is disabled; unknown placeholders stay verbatim, binary files are skipped, and explicit filtering still controls `failOnMissing` and custom delimiters.
+- Added recursive `${name}` resolution inside variable values (for example `"@BUILD_PROFILE@": "${profile.name}"`) with cycle detection and a maximum nesting depth; undefined and cyclic references are preserved.
+- Changed default `package.filtering.beginToken` / `endToken` from `${` / `}` to `@{{` / `}}`, and the default profile name used by `${profile.name}` / `.Profile` from `default` to `dev`.
+- Added `internal/vars` and expanded documentation in `README.md`, `gomvn.example.yml`, `docs/VARIABLES.md`, `docs/CONFIGURATION.md`, `docs/NAME_TEMPLATE.md` and `docs/DESIGN.md`.

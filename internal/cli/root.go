@@ -5,6 +5,7 @@ import (
 	"github.com/nor236/gomvn/internal/config"
 	"github.com/nor236/gomvn/internal/logging"
 	"github.com/nor236/gomvn/internal/project"
+	"github.com/nor236/gomvn/internal/vcs"
 	"github.com/spf13/cobra"
 	"io"
 	"os"
@@ -90,8 +91,8 @@ test:
 package:
   output: dist
   formats:
-	windows: [zip]
-	linux: [tar.gz, zip]
+    windows: [zip]
+    linux: [tar.gz, zip]
   name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
   resources:
     - source: configs
@@ -115,6 +116,7 @@ metadata:
   commit: Commit
   branch: Branch
   buildTime: BuildTime
+
 `, name)
 		if e := os.WriteFile("gomvn.yml", []byte(content), 0644); e != nil {
 			return e
@@ -142,6 +144,10 @@ func validateCmd() *cobra.Command {
 		if e != nil {
 			return e
 		}
+		git := vcs.Detect(root, "", false)
+		if e = expandBaseConfig(&c, activeProfileName(), git.Version, git.Commit, git.Branch); e != nil {
+			return e
+		}
 		log.Info("validate", "starting", map[string]interface{}{"project": c.Project.Name, "root": root})
 		if e = validate(c, root); e != nil {
 			return e
@@ -164,6 +170,10 @@ func infoCmd() *cobra.Command {
 		if e != nil {
 			return e
 		}
+		git := vcs.Detect(root, "", false)
+		if e = expandBaseConfig(&c, activeProfileName(), git.Version, git.Commit, git.Branch); e != nil {
+			return e
+		}
 		log.Info("info", "starting", map[string]interface{}{"root": root})
 		log.Info("info", "complete", map[string]interface{}{
 			"status":   "success",
@@ -182,6 +192,10 @@ func cleanCmd() *cobra.Command {
 		start := time.Now()
 		c, root, e := load()
 		if e != nil {
+			return e
+		}
+		git := vcs.Detect(root, "", false)
+		if e = expandBaseConfig(&c, activeProfileName(), git.Version, git.Commit, git.Branch); e != nil {
 			return e
 		}
 		target := filepath.Clean(filepath.Join(root, c.Package.Output))

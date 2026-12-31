@@ -61,14 +61,14 @@ package:
 | `.Branch` | 当前 Git 分支名 |
 | `.GoVersion` | 运行 gomvn 的 Go 版本，如 `go1.22.0` |
 | `.BuildTime` | 打包时间，UTC RFC3339 格式 |
-| `.Profile` | 当前 `--profile` 名称；未指定 profile 时为 `default` |
+| `.Profile` | 当前 `--profile` 名称；未指定 profile 时为 `dev` |
 | `.Vars` | 全部构建期变量表（`map[string]string`），可用 `{{ index .Vars "变量名" }}` 访问 |
 
 注意：工作区模式下 `.ProjectName` 仍是配置的 `project.name`，而模块相关的 `.Module` / `.ModuleSlug` 为 module slug；对应的构建期变量 `project.name` / `module.name` 的值是 module slug（见下一节）。
 
 ## 构建期变量（`${变量名}`）
 
-`${变量名}` 与资源过滤使用同一套构建期变量，包括内置变量以及 `package.variables`、`profiles.variables`、`profiles.<name>.variables` 合并后的自定义变量。
+`${变量名}` 与资源文件内容替换使用同一套构建期变量（资源文件内容默认按 `@{{变量名}}` 占位符替换，见 [VARIABLES.md](VARIABLES.md)），包括内置变量以及 `package.variables`、`profiles.variables`、`profiles.<name>.variables` 合并后的自定义变量。
 
 ### 内置变量
 
@@ -83,7 +83,7 @@ package:
 | `${build.goarch}` | 当前目标架构，如 `amd64` | `.Arch` |
 | `${go.version}` | 运行 gomvn 的 Go 工具链版本，如 `go1.22.0` | `.GoVersion` |
 | `${build.time}` | 打包时间，UTC RFC3339 格式 | `.BuildTime`（与 `${build.time}` 同一值） |
-| `${profile.name}` | 当前 `--profile` 名称（如 `prod`）；未指定 profile 时为 `default` | `.Profile` |
+| `${profile.name}` | 当前 `--profile` 名称（如 `prod`）；未指定 profile 时为 `dev` | `.Profile` |
 
 ### 自定义变量
 
@@ -105,8 +105,8 @@ profiles:
 ```
 
 - 变量优先级（后者覆盖前者）：`package.variables` < `profiles.variables` < `profiles.<name>.variables`。
-- 变量键名和值都必须是字符串；键名区分大小写，精确匹配，不支持表达式或嵌套引用。
-- 未指定 `--profile` 时，应用 `package.variables` 与 `profiles.variables`；指定 `--profile <name>` 时再叠加该 profile 的变量。
+- 变量键名和值都必须是字符串；键名区分大小写，精确匹配，不支持表达式。变量值可以使用固定 `${变量名}` 引用其他内置或自定义变量（支持多层嵌套，构造变量表时递归展开并带循环检测；未定义或循环引用保留原样）。
+- 未指定 `--profile` 时，应用 `package.variables` 与 `profiles.variables`，`${profile.name}` / `.Profile` 为 `dev`；指定 `--profile <name>` 时再叠加该 profile 的变量。
 
 ## 模板函数
 
@@ -167,7 +167,7 @@ Linux amd64 上生成 `<project>_<version>_linux_amd64.tar.gz`。
 
 ### 使用当前 profile 名称
 
-`${profile.name}`（或 `.Profile`、`{{ index .Vars "profile.name" }}`）不需要在 `profiles` 中配置变量，值是当前 `--profile` 的名称；未指定 profile 时为 `default`：
+`${profile.name}`（或 `.Profile`、`{{ index .Vars "profile.name" }}`）不需要在 `profiles` 中配置变量，值是当前 `--profile` 的名称；未指定 profile 时为 `dev`：
 
 ```yaml
 package:
@@ -175,7 +175,7 @@ package:
 ```
 
 - `gomvn --profile prod package` 生成 `<project>_<version>_linux_amd64_prod.tar.gz`
-- `gomvn package` 生成 `<project>_<version>_linux_amd64_default.tar.gz`
+- `gomvn package` 生成 `<project>_<version>_linux_amd64_dev.tar.gz`
 
 ### 使用 `${变量名}` 与自定义变量
 
@@ -279,7 +279,7 @@ duplicate archive name "<name>": package.name_template must produce a unique nam
 
 ## 与相关概念的区别
 
-- **资源过滤变量**（`${...}`，用于 `package.resources` / `include` 文本）：与 `name_template` 共享同一套构建期变量；资源过滤支持通过 `package.filtering.beginToken` / `endToken` 自定义分隔符，而 `name_template` 固定为 `${...}`。
+- **资源过滤变量**（默认 `@{{...}}`，用于 `package.resources` / `include` 文本）：与 `name_template` 共享同一套构建期变量；资源文件支持通过 `package.filtering.beginToken` / `endToken` 自定义分隔符（默认 `@{{` / `}}`），而 `name_template` 固定为 `${...}`。
 - **`metadata` 变量**：`metadata` 配置的是通过 `-ldflags -X` 注入 Go 程序的变量名；`name_template` 不直接读取 `-X` 变量，但版本、提交、分支、构建时间等值可通过 `project.version`、`git.commit`、`git.branch`、`build.time` 等构建期变量获得。
 - **`build.output` / `package.output`**：`name_template` 只决定归档文件名，不改变输出目录。
 

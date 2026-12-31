@@ -10,6 +10,7 @@ gomvn standardizes local Go project validation, compilation, tests, packaging an
 - `config`: YAML schema, defaults and validation.
 - `project`: module/project discovery.
 - `vcs`: Git tag, commit, branch and dirty-tree detection.
+- `vars`: build-time `${...}` expansion, recursive variable value resolution with cycle protection, and resource placeholder replacement.
 - `builder`: constructs and executes `go build` commands.
 - `packager`: collects configured resources and creates ZIP/TAR.GZ archives.
 - `release`: SHA256 and JSON manifest generation.
@@ -105,12 +106,20 @@ V1.4 extends the explicit `--all-modules` mode to package and release. Main modu
 
 Package assembly uses a staging pipeline: resolve resource rules -> include/exclude -> source/target mapping -> optional text filtering -> permission-preserving copy -> archive. Directory mappings preserve relative paths; file mappings support rename by setting a different target filename. Staging files are temporary and cleaned after archive creation. Symlink resources are skipped/rejected to prevent packaging content outside the project root. Duplicate archive destinations and traversal paths fail fast.
 
-Filtering uses configurable delimiters (default `${` and `}`), built-in project/Git/Go/target/profile variables, and user-defined `package.variables` / `profiles.variables` / `profiles.<name>.variables`. Filtering is opt-in per resource or globally; it never edits source files.
+Resource placeholder expansion uses configurable delimiters (default `@{{` and `}}`), built-in project/Git/Go/target/profile variables, and user-defined `package.variables` / `profiles.variables` / `profiles.<name>.variables`. Known variables are expanded automatically in text resources during packaging; explicit filtering (per resource or globally) additionally enables `failOnMissing` behavior. Source files are never edited.
 
 ## V1.6 Profiles, formats and logging
 
-- Profiles support shared `profiles.variables`, per-profile `variables`, complete `build` / `test` overlays, and `package.name_template` overrides. Variable precedence is `package.variables` < `profiles.variables` < `profiles.<name>.variables`. The active profile name is exposed as the built-in `${profile.name}` variable (`.Profile`, `.Vars["profile.name"]`), defaulting to `default`.
+- Profiles support shared `profiles.variables`, per-profile `variables`, complete `build` / `test` overlays, and `package.name_template` overrides. Variable precedence is `package.variables` < `profiles.variables` < `profiles.<name>.variables`. The active profile name is exposed as the built-in `${profile.name}` variable (`.Profile`, `.Vars["profile.name"]`), defaulting to `dev`.
 - `package.name_template` supports Go template fields, the full build-time variable map at `.Vars`, and `${variable}` placeholders for all built-in and configured variables. Template rendering is validated for file-name safety and uniqueness across modules/targets/formats.
 - `package.formats` accepts either a list for all OSes or a per-GOOS mapping with an optional `default` key; unlisted OSes fall back to `[tar.gz]`. Release manifests record each packaged artifact's module, OS, arch and format directly.
 - Missing `package.resources` sources are controlled by `package.missingResource`: `error` by default, or `warn` to emit a warning and skip the rule without blocking packaging.
 - Pretty logs color whole warning lines orange and whole error lines red, including the final command failure line. Color is terminal-only and disabled by `--no-color`, `NO_COLOR`, JSON output or non-TTY targets.
+
+## V1.7 Build-time variable expansion
+
+- `internal/vars` centralizes fixed `${name}` expansion for configuration/command fields, recursive variable value resolution, and resource placeholder replacement with configurable delimiters. `project.main`, `package.output`, `build.output`, `build.tags`, `build.ldflags`, resource paths/patterns, and hook `command`/`args`/`dir`/`env` are expanded; unresolved variables fail fast and expanded paths are re-validated against traversal and symlink escapes.
+- Per-target fields (`build.output`, `build.tags`, `build.ldflags`) receive target variables including `build.goos`/`build.goarch`; base fields (`project.main`, `package.output`, hooks) omit target-specific values. Workspace-level fields are expanded with top-level project variables, while module resource paths/patterns and `name_template` use each module's slug.
+- Resource staging expands all known build-time variables (built-ins plus `package.variables` / profile variables) in text resource contents even without explicit filtering; unknown placeholders are preserved, binary resources are skipped, and explicit filtering adds `failOnMissing` strictness. Resource file contents use `beginToken`/`endToken` (default `@{{` / `}}`), while paths, patterns, `name_template` and nested variable references use `${name}`.
+- Variable values may reference other variables with `${name}`; resolution detects direct/multi-step cycles and caps recursion depth so expansion always terminates, preserves undefined/cyclic references, and stays idempotent across repeated resolution.
+- The default profile name used by `${profile.name}` / `.Profile` is `dev`.

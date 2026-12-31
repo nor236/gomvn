@@ -85,7 +85,9 @@ gomvn clean
 
 See `gomvn.example.yml`. Copy it to `gomvn.yml` and adjust `project.main` and `metadata.package`/variable names to match your project. See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for the complete configuration reference, [docs/VARIABLES.md](docs/VARIABLES.md) for build-time variables, and [docs/NAME_TEMPLATE.md](docs/NAME_TEMPLATE.md) for `name_template` variables and rules.
 
-`package.name_template` supports Go template fields (`{{ .ProjectName }}`, `.Profile`), the full build-time variable table via `.Vars` (`{{ index .Vars "project.name" }}`), and `${variable}` placeholders for all built-in and configured variables (`${project.name}_${project.version}_${build.goos}_${build.goarch}_${profile.name}`). `${profile.name}` is the active `--profile` name, or `default` when none is selected.
+`package.name_template` supports Go template fields (`{{ .ProjectName }}`, `.Profile`), the full build-time variable table via `.Vars` (`{{ index .Vars "project.name" }}`), and `${variable}` placeholders for all built-in and configured variables (`${project.name}_${project.version}_${build.goos}_${build.goarch}_${profile.name}`). `${profile.name}` is the active `--profile` name, or `dev` when none is selected.
+
+Build-time `${variable}` expansion also applies to configuration paths, build parameters, resource paths/patterns and hooks (for example `project.main`, `build.output`, `package.resources[].includes` and hook `args`); unresolved variables fail the command and expanded paths are re-checked for path escapes. See [docs/VARIABLES.md](docs/VARIABLES.md) for the exact scope and per-field variable set.
 
 ## Version injection
 
@@ -238,7 +240,7 @@ profiles:
       name_template: "${project.name}_${project.version}_${build.goos}_${build.goarch}"
 ```
 
-Profiles can also define filtering variables. `profiles.variables` applies to every run (shared across all environments), while `profiles.<name>.variables` is merged only when that profile is selected. Precedence: `package.variables` < `profiles.variables` < `profiles.<name>.variables`:
+Profiles can also define build-time variables. `profiles.variables` applies to every run (shared across all environments), while `profiles.<name>.variables` is merged only when that profile is selected. Precedence: `package.variables` < `profiles.variables` < `profiles.<name>.variables`. Variable values may reference other variables with `${name}` (for example `"@BUILD_PROFILE@": "${profile.name}"`); nested references are resolved recursively when the variable table is built with cycle detection and a maximum depth, while undefined or cyclic references are left verbatim:
 
 ```yaml
 profiles:
@@ -270,7 +272,7 @@ profiles:
 
 ## V1.6 Resource Mapping and Filtering
 
-`package.resources` maps files/directories into the archive without modifying source files. A file source maps to the exact `target` filename; a directory source maps to a target directory and preserves its relative tree. `includes` and `excludes` are evaluated relative to the source directory. Legacy `package.include` remains supported.
+`package.resources` maps files/directories into the archive without modifying source files. A file source maps to the exact `target` filename; a directory source maps to a target directory and preserves its relative tree. `includes` and `excludes` are evaluated relative to the source directory. Legacy `package.include` remains supported. `source`, `target`, `includes`, `excludes` and the legacy include/exclude patterns support `${variable}` expansion (for example `app-${profile.name}.ini`), independent of `filtering.enabled`; unresolved variables fail packaging.
 
 ```yaml
 package:
@@ -287,8 +289,8 @@ package:
   filtering:
     enabled: true
     failOnMissing: true
-    beginToken: "${"
-    endToken: "}"
+    beginToken: "@{{"
+    endToken: "}}"
   variables:
     deploy.profile: prod
     service.port: "8080"
@@ -311,7 +313,14 @@ package:
     linux: [tar.gz, zip]
 ```
 
-Filtering replaces `${key}` placeholders only for selected text resources. Built-ins include `project.name`, `project.version`, `module.name`, `git.commit`, `git.branch`, `build.goos`, `build.goarch`, `build.time`, and `go.version`; values under `package.variables` provide custom variables and override built-ins. If `failOnMissing` is true, an unresolved placeholder fails packaging. Filtering happens in a temporary staging directory; source files are never modified. Binary resources are not filtered unless explicitly selected with `filtering: true`.
+All active build-time variables are expanded in resource/config file contents by default during packaging, even when `filtering` is disabled, using the `filtering.beginToken`/`endToken` delimiters (default `@{{` / `}}`, e.g. `@{{project.name}}`): built-ins (`project.name`, `project.version`, `module.name`, `git.commit`, `git.branch`, `build.goos`, `build.goarch`, `build.time`, `go.version`, `profile.name`) plus custom variables merged from `package.variables`, `profiles.variables` and the selected `profiles.<name>.variables` (custom values override built-ins). This applies to files collected by both `package.resources` and legacy `package.include`. Binary files are skipped, and unknown placeholders such as `@{{DB_HOST}}` are left verbatim without error. Enabling `filtering` (globally or per resource) additionally applies `filtering.failOnMissing`; if `failOnMissing` is true, an unresolved placeholder fails packaging. Filtering happens in a temporary staging directory; source files are never modified. Binary resources are not filtered unless explicitly selected with `filtering: true`.
+
+## V1.7: build-time variable expansion and resource defaults
+
+- `project.main`, `package.output`, `build.output`, `build.tags`, `build.ldflags`, `package.include`/`package.exclude`, `package.resources` paths and patterns, and hook `command`/`args`/`dir`/`env` support `${variable}` expansion. `build.output`, `build.tags` and `build.ldflags` are expanded per target with `build.goos`/`build.goarch`; hooks and path fields such as `project.main`/`package.output` use the base variables without target-specific values. Unresolved variables fail the command and expanded paths are re-validated for escapes.
+- Resource/config file contents now expand all active variables by default using `filtering.beginToken`/`endToken` (default `@{{` / `}}`), even without enabling `filtering`; see [V1.6 Resource Mapping and Filtering](#v16-resource-mapping-and-filtering) for details on unknown placeholders, binary files and explicit filtering.
+- Variable values may reference other variables with `${name}` (e.g. `"@BUILD_PROFILE@": "${profile.name}"`); resolution is recursive with cycle detection and a depth limit, preserving undefined and cyclic references.
+- `${profile.name}` and `.Profile` default to `dev` when no `--profile` is selected. Default `beginToken`/`endToken` changed from `${` / `}` to `@{{` / `}}`.
 
 ## Structured build logs
 
